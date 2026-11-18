@@ -232,9 +232,9 @@ const processDwc = async function (req, res) {
                const organization = orgs.organizations?.[req?.query?.organizationKey];
                const userCanPublishWithOrg = organization?.users?.includes(req?.user?.userName)
                if(!organization){
-                throw `Organization with key: ${req?.query?.organizationKey} was not found in the config file`
+                return res.status(403).json({message: `The organization ${req?.query?.organizationKey} is not set up for publishing in this MDT installation. Ask its administrator.`})
                } else if(!userCanPublishWithOrg && !req?.user?.isAdmin) {
-                throw `User ${req?.user?.userName} is not allowed to publish with Organization with key: ${req?.query?.organizationKey}`
+                return res.status(403).json({message: `${req?.user?.userName} may not publish under the organization ${req?.query?.organizationKey} in this MDT installation. Ask its administrator to associate the account with it.`})
                } else {
                 const authheader = `Basic ${base64.encode(req?.query?.organizationKey + ":" + organization?.token)}`
                 const gbifProdDatasetKey = await registerDatasetInGBIFusingGBRDS({
@@ -278,11 +278,12 @@ const processDwc = async function (req, res) {
                     res.sendStatus(404)
                 }
         } catch (error) {
-            if(error === "DwC archive does not exist"){
-                res.status(400);
-            } 
             console.log(error)
-            res.sendStatus(500)
+            if(error === "DwC archive does not exist"){
+                res.status(400).json({message: "The Darwin Core archive has not been built for the current version of the dataset."})
+            } else {
+                res.sendStatus(500)
+            }
         }
     }
   };
