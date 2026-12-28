@@ -18,12 +18,12 @@
         "jaccard-index": "^0.2.0",
         "lodash": "^4.17.21",
         "mathjs": "^12.4.2",
-        "multer": "^1.4.5-lts.1",
+        "multer": "^2.5.0",
         "numeric": "^1.2.6",
         "p-limit": "^4.0.0",
         "stream-transform": "^1.0.8",
-        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.1/xlsx-0.20.1.tgz",
-        "xml2js": "^0.4.23"
+        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+        "xml2js": "^0.6.2"
     },
     "type": "module",
     "scripts": {
