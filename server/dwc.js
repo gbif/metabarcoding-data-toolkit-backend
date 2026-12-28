@@ -381,7 +381,7 @@ export default  (app) => {
     app.post("/dataset/:id/register-in-gbif-prod", auth.userCanModifyDataset(), (req, res) => publishDwc(req, res, 'prod' ));
     app.post("/dataset/:id/network/:netWorkKey", auth.userCanModifyDataset(), addNetwork);
 
-    app.get("/dataset/:id/dwc/:version?", async (req, res) => {
+    app.get("/dataset/:id/dwc{/:version}", async (req, res) => {
         if (!req.params.id) {
             res.sendStatus(404);
         } else {

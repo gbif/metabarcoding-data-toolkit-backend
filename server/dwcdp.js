@@ -188,7 +188,7 @@ export default  (app) => {
     app.post("/dataset/:id/dwc-dp", auth.userCanModifyDataset(), processDwcDP);
 
 
-    app.get("/dataset/:id/dwc-dp/:version?", async (req, res) => {
+    app.get("/dataset/:id/dwc-dp{/:version}", async (req, res) => {
         if (!req.params.id) {
             res.sendStatus(404);
         } else {

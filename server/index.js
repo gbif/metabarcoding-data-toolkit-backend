@@ -47,11 +47,20 @@ initDatabase()
 warmTargetGeneVocabulary()
 
 
+// Express answers a handler that throws or rejects by itself. The app runs with NODE_ENV "prod",
+// which Express does not know, so ask for its production behaviour: the status text only.
+app.set('env', 'production')
+
 app.use(cors({exposedHeaders: ['token']}))
 app.use(addRequestId());
 app.use(bodyParser.json({
     limit: '1mb'
 }));
+// body-parser leaves req.body undefined when there is no body to parse
+app.use(function (req, res, next) {
+    req.body ??= {};
+    next();
+});
 // Add headers before the routes are defined
 app.use(function (req, res, next) {
 
@@ -141,7 +150,11 @@ gbifRegistry(app)
 // Add route for RSS feed
 rss(app)
 
-app.listen(config.expressPort, function() {
+app.listen(config.expressPort, function(error) {
+    // Express passes a failure to listen, such as a port in use, to this callback
+    if (error) {
+        throw error
+    }
     // console.log("Config "+config.INPUT_PATH )
      console.log('Express server listening on port ' + config.expressPort);
  });

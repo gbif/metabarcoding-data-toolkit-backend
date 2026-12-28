@@ -212,7 +212,7 @@ export default (app) => {
         }
     });
 
-    app.get("/dataset/:id/process/:version?", async function (req, res) {
+    app.get("/dataset/:id/process{/:version}", async function (req, res) {
 
         if (!req.params.id) {
             res.sendStatus(404);
