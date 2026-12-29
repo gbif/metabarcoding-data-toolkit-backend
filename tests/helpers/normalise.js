@@ -77,11 +77,10 @@ export const blankFields = (value, fields) => {
 /**
  * Normalises the sign of ordination coordinates.
  *
- * classicMDS (metrics/ordination.js:142) takes numeric.svd, whose eigenvector signs are
- * indeterminate in principle - an axis may be mirrored without the ordination being any
- * different. numeric.js is pure JS and stable for identical input today, so this does not fire
- * now, but it stops a future library swap from failing as a confusing content diff. The
- * convention is to make the first non-zero coordinate on each axis positive.
+ * The eigenvectors classicMDS (metrics/ordination.js) finds have no sign of their own - an axis
+ * may be mirrored without the ordination being any different. classicMDS settles it itself, so
+ * this does not fire now, but it stops a change there from failing as a confusing content diff.
+ * The convention is to make the first non-zero coordinate on each axis positive.
  */
 export const signNormaliseOrdination = (points, axes = ['x', 'y']) => {
     if (!Array.isArray(points)) {

@@ -116,9 +116,8 @@ test(`TSV path: ${FIXTURE}`, async (t) => {
     await t.test('metrics.json is unchanged', async () => {
         const metrics = await readMetrics(DATASET_ID, 1);
 
-        // jaccard and brayCurtis are MDS coordinates from numeric.svd, whose axis signs are
-        // indeterminate in principle. Sign-normalised so a future linear-algebra swap that
-        // mirrors an axis does not read as a content change.
+        // jaccard and brayCurtis are MDS coordinates, whose axis signs are arbitrary in principle.
+        // Sign-normalised so a change that mirrors an axis does not read as a content change.
         const normalised = {
             ...metrics,
             jaccard: signNormaliseOrdination(metrics.jaccard),

@@ -1,6 +1,6 @@
 import _ from 'lodash'
 import { mean, std } from 'mathjs'
-import {getDataForDissimilarityPlot} from './ordination.js'
+import {getSimilarityPlots} from './ordination.js'
 import {isValidDecimalLatitude, isValidDecimalLongitude} from '../validation/coordinates.js'
 
 export const CARDINALITY_LIMIT = 1000 * 70000; // 1000 samples, 70000 OTUs
@@ -51,32 +51,12 @@ export const getSamples = async (hdf5file) => {
 
 }
 
-export const getSparseMatrix =  (f, sampleIndex) => {
-  /*   if(!h5wasm){
-        await init()
-    }
-    await h5wasm?.ready;
-
-    let f = new h5wasm.File(hdf5file, "r"); */
-   // console.log(f.keys())
-    const data = f.get("observation/matrix/data").to_array();
-    const indices = f.get("observation/matrix/indices").to_array();
-    const indptr = f.get("observation/matrix/indptr").to_array();
-  //  f.close()
-    let indptrIdx = 0;
-    let numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-    const sparseMatrix = data.map((d, idx) => {
-        let res = [indptrIdx, indices[idx], d];
-        numRows--;
-        if (numRows === 0) {
-            indptrIdx++
-            numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-        }
-        return res;
-    })
-    const idx = Number(sampleIndex);
-    return !isNaN(idx) ? sparseMatrix.filter(row => row[1] === idx) : sparseMatrix;
-}
+// The OTU table as compressed sparse rows, one row per OTU
+export const getSparseMatrix = (f) => ({
+    data: f.get("observation/matrix/data").value,
+    indices: f.get("observation/matrix/indices").value,
+    indptr: f.get("observation/matrix/indptr").value
+})
 
 export const getSampleTaxonomy = async  (hdf5file, sampleIndex) => {
 
@@ -547,23 +527,17 @@ export const getMetrics = async (hdf5file, processFn = (progress, total, message
             }
             try {
                 sparseMatrix = getSparseMatrix(f);
-                console.log(`Sparse matrix: ${sparseMatrix.length} rows`)
+                console.log(`Sparse matrix: ${sparseMatrix.data.length} values`)
             } catch (error) {
                 console.log("Not able to get sparse matrix")
                 console.log(error)
             }
             try {
-                jaccard = getDataForDissimilarityPlot(processFn, sparseMatrix, 'jaccard', sampleIds)
-                    } catch (error) {
-                        console.log("Not able to generate Jaccard index")
-                        console.log(error)
-                    }
-            try {
-                brayCurtis = getDataForDissimilarityPlot(processFn, sparseMatrix, 'bray-curtis', sampleIds, getReadCountPrSample(f))
-                    } catch (error) {
-                        console.log("Not able to generate Bray-Curtis index")
-                        console.log(error)
-                    }
+                ({ jaccard, brayCurtis } = getSimilarityPlots(sparseMatrix, sampleIds, processFn))
+            } catch (error) {
+                console.log("Not able to generate similarity plots")
+                console.log(error)
+            }
         } else {
             console.log("Skipping similarity plots")
             jaccard = null;
