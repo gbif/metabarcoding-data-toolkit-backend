@@ -7,12 +7,11 @@ export const dwcdpParquet = async (path, termMapping) => {
     if (!fs.existsSync(`${path}/parquet`)){
         await fs.promises.mkdir(`${path}/parquet/data`, { recursive: true });
      }
-     for await (const f of ['nucleotide-analysis', 'event', 'nucleotide-sequence', 'identification', 'molecular-protocol']) {
-         tsvToParquet(`${path}/dwc-dp/data/${f}.tsv`, `${path}/parquet/data/${f}.parquet`)
-     }
+     const tables = ['nucleotide-analysis', 'event', 'nucleotide-sequence', 'identification', 'molecular-protocol'];
      if(hasEmof){
-         await tsvToParquet(`${path}/dwc-dp/data/event-assertion.tsv`, `${path}/parquet/data/event-assertion.parquet`)
+         tables.push('event-assertion')
      }
+     await Promise.all(tables.map(f => tsvToParquet(`${path}/dwc-dp/data/${f}.tsv`, `${path}/parquet/data/${f}.parquet`)));
 
      try {
         const emlXmlContent = await fs.promises.readFile(`${path}/dwc-dp/eml.xml`, 'utf-8');
