@@ -1,7 +1,8 @@
 import _ from 'lodash';
 import fs from 'fs';
-import parse from 'csv-parse';
-import transform from "stream-transform";
+import { parse } from 'csv-parse';
+import { RECORD_DELIMITERS } from '../enum/recordDelimiters.js';
+import { transform } from "stream-transform";
 import util from "../util/index.js"
 import streamReader from '../util/streamReader.js';
 //const {streamReader} = util;
@@ -381,6 +382,7 @@ export const otuTableToDWC = async (otuTableFile, sampleFile, taxaFile, termMapp
         columns: false,
         ltrim: true,
         rtrim: true,
+        record_delimiter: RECORD_DELIMITERS,
         escape: '\\',
 
       //  quote: null

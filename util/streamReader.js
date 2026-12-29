@@ -1,7 +1,8 @@
 /* const fs = require("fs");
 const parse = require("csv-parse"); */
 import fs from 'fs';
-import parse from 'csv-parse';
+import { parse } from 'csv-parse';
+import { RECORD_DELIMITERS } from '../enum/recordDelimiters.js';
 import {stringIsDNASequence} from '../validation/tsvformat.js';
 import {md5} from '../util/index.js'
 const objectSwap = obj => Object.fromEntries(Object.entries(obj).map(([k, v]) => [v, k]))
@@ -15,6 +16,7 @@ export const readOtuTable = (path,  progressFn = ()=>{}, delimiter = "\t") => {
             columns: false,
             ltrim: true,
             rtrim: true,
+            record_delimiter: RECORD_DELIMITERS,
             escape: '\\',
          //   quote: null,
             from_line: 2
@@ -87,6 +89,7 @@ export const readOtuTableToSparse = (path, progressFn = (progress, total, messag
           columns: false,
           ltrim: true,
           rtrim: true,
+          record_delimiter: RECORD_DELIMITERS,
           escape: '\\',
 
         })
@@ -174,6 +177,7 @@ export const readOtuTableToSparse_old = (path, progressFn = (progress, total, me
           columns: false,
           ltrim: true,
           rtrim: true,
+          record_delimiter: RECORD_DELIMITERS,
           escape: '\\',
 
        //   quote: null
@@ -232,6 +236,7 @@ export const readMetaData = (path,  progressFn = ()=>{}, delimiter = "\t") => {
             columns: true,
             ltrim: true,
             rtrim: true,
+            record_delimiter: RECORD_DELIMITERS,
             escape: '\\',
 
           //  quote: null,
@@ -296,6 +301,7 @@ const mapRecord = record => {
           columns: true,
           ltrim: true,
           rtrim: true,
+          record_delimiter: RECORD_DELIMITERS,
           escape: '\\',
 
         //  quote: null,
@@ -409,6 +415,7 @@ export const readFlatFile2D = (path, delimiter = "\t") => {
             columns: false,
             ltrim: true,
             rtrim: true,
+            record_delimiter: RECORD_DELIMITERS,
             relax_column_count: true,
             cast: false,
         });
@@ -432,6 +439,7 @@ export const readDefaultValues = (path, delimiter = "\t") => {
       columns: false,
       ltrim: true,
       rtrim: true,
+      record_delimiter: RECORD_DELIMITERS,
       relax_column_count: true,
       from_line: 2,
       escape: '\\',

@@ -1,7 +1,8 @@
 // This is simply the stream reader without the processFn used to report progress. For command line purposes it will be nice to have a "clean" converter
 
 import fs from 'fs';
-import parse from 'csv-parse';
+import { parse } from 'csv-parse';
+import { RECORD_DELIMITERS } from '../enum/recordDelimiters.js';
 
 export const readOtuTable = (path, delimiter) => {
     return new Promise((resolve, reject) => {
@@ -10,6 +11,7 @@ export const readOtuTable = (path, delimiter) => {
             columns: false,
             ltrim: true,
             rtrim: true,
+            record_delimiter: RECORD_DELIMITERS,
             escape: '\\',
 
          //   quote: null,
@@ -49,6 +51,7 @@ export const readOtuTableToSparse = (path, delimiter = "\t") => {
           columns: false,
           ltrim: true,
           rtrim: true,
+          record_delimiter: RECORD_DELIMITERS,
          // quote: null
          // from_line: 2
         })
@@ -99,6 +102,7 @@ export const readMetaData = (path, delimiter = "\t") => {
             columns: true,
             ltrim: true,
             rtrim: true,
+            record_delimiter: RECORD_DELIMITERS,
             escape: '\\',
 
            // quote: null,
@@ -136,6 +140,7 @@ export const readMetaDataAsMap = (path, idHeader = 'id', delimiter = "\t") => {
           columns: true,
           ltrim: true,
           rtrim: true,
+          record_delimiter: RECORD_DELIMITERS,
           escape: '\\',
 
         //  quote: null,

@@ -4,7 +4,8 @@ import {Biom} from 'biojs-io-biom';
 import child_process from 'child_process';
 import {spawn} from 'child_process';
 import {getDataset} from "./dataset.js"
-import parse from 'csv-parse';
+import { parse } from 'csv-parse';
+import { RECORD_DELIMITERS } from '../enum/recordDelimiters.js';
 import db from '../server/db/index.js'
 import json from 'big-json';
 import { error } from 'console';
@@ -225,6 +226,7 @@ export const zipDwcArchive = (id, version) =>
             columns: false,
             ltrim: true,
             rtrim: true,
+            record_delimiter: RECORD_DELIMITERS,
             escape: '\\',
 
           //  quote: null,

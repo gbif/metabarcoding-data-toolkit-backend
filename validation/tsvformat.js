@@ -2,7 +2,8 @@ import fs from 'fs'
 import config from '../config.js'
 import {execSync}  from 'child_process';
 import filenames from './filenames.js'
-import parse from 'csv-parse';
+import { parse } from 'csv-parse';
+import { RECORD_DELIMITERS } from '../enum/recordDelimiters.js';
 import streamReader from '../util/streamReader.js'
 import {readTsvHeaders, getProcessingReport, writeMapping, readMapping} from '../util/filesAndDirectories.js'
 import {objectSwap} from '../util/index.js'
@@ -297,6 +298,7 @@ export const testDelimiter = async (file, delimiter) => {
            // columns: true,
             ltrim: true,
             rtrim: true,
+            record_delimiter: RECORD_DELIMITERS,
             escape: '\\',
             to_line: 100
           })    
