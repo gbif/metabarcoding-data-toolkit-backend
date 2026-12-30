@@ -1,17 +1,8 @@
 import { Biom } from 'biojs-io-biom';
-import _ from 'lodash'
 import {getTaxonomyArray} from '../util/index.js'
-let h5wasm;
+import {forEachValue, getSparseMatrix, toHDF5name, withHDF5file} from '../util/hdf5.js'
 const generatedByString = "GBIF Metabarcoding Data Toolkit";
 const MAX_FIXED_STRING_LENGTH = 1024
-
-const init = async () => {
-    h5wasm = await import("h5wasm/node");
-    await h5wasm?.ready
-    return h5wasm
-}
-
-init();
 
 const addGroupMetadataFromJson = (f, biom) => {
 
@@ -23,14 +14,14 @@ const addGroupMetadataFromJson = (f, biom) => {
             if(parsed?.defaultValues?.observation){
                 const json = JSON.stringify(parsed?.defaultValues?.observation);
                // f.get("observation/group-metadata").create_dataset('default_values', json, null, `S${json.length}`) 
-                f.get("observation/group-metadata").create_dataset({name: 'default_values', data: [json], dtype: `S${json.length}`})
+                f.get("observation/group-metadata").create_dataset({name: 'default_values', data: [json], dtype: `S${Buffer.byteLength(json)}`})
                 f.get("observation/group-metadata/default_values").create_attribute('data_type', "json", null, 'S4')
                   //.create_attribute('defaultValues', JSON.stringify(parsed?.defaultValues?.observation), null, 'S')
             }
             if(parsed?.defaultValues?.sample){
                 const json = JSON.stringify(parsed?.defaultValues?.sample)
                // f.get("sample/group-metadata").create_dataset('default_values',  json, null, `S${json.length}`) 
-                f.get("sample/group-metadata").create_dataset({name: 'default_values', data: [json], dtype: `S${json.length}`}) 
+                f.get("sample/group-metadata").create_dataset({name: 'default_values', data: [json], dtype: `S${Buffer.byteLength(json)}`}) 
                 f.get("sample/group-metadata/default_values").create_attribute('data_type', "json", null, 'S4')
                // f.get("sample/group-metadata").create_attribute('defaultValues', JSON.stringify(parsed?.defaultValues?.sample), null, 'S')
             }
@@ -42,163 +33,101 @@ const addGroupMetadataFromJson = (f, biom) => {
     }
 }
 
+// These need to be on every sample, to calculate the temporal and geographic scope
+const DEFAULTS_ON_SAMPLES = {eventDate: 'S', decimalLatitude: 'd', decimalLongitude: 'd'}
+
 const fillInDefaultValues = (f, biom) => {
 
     try {
-        const comment = biom.comment
-        if(comment){
-            const parsed = JSON.parse(comment)
-        // eventDate - needs to be on every sample to calculate temporalScope
-        if((parsed?.defaultValues?.sample || {}).hasOwnProperty('eventDate') /* && !biom.columns[0].metadata?.eventDate */){
-            f.get('sample/metadata').create_dataset({name: 'eventDate', data: new Array(biom.columns.length).fill(parsed?.defaultValues?.sample?.eventDate), shape: [biom.columns.length], dtype: 'S'})
-        }
-        // decimalLatitude - needs to be on every sample to calculate geographicScope
-        if((parsed?.defaultValues?.sample || {}).hasOwnProperty('decimalLatitude')/*  && !biom.columns[0].metadata?.decimalLatitude */){
-            f.get('sample/metadata').create_dataset({name: 'decimalLatitude', data: new Array(biom.columns.length).fill(parsed?.defaultValues?.sample?.decimalLatitude), shape: [biom.columns.length], dtype: 'd'})
-        }
-        // decimalLongitude - needs to be on every sample to calculate geographicScope
-        if((parsed?.defaultValues?.sample || {}).hasOwnProperty('decimalLongitude') /* && !biom.columns[0].metadata?.decimalLongitude */){
-            f.get('sample/metadata').create_dataset({name: 'decimalLongitude', data: new Array(biom.columns.length).fill(parsed?.defaultValues?.sample?.decimalLongitude), shape: [biom.columns.length], dtype: 'd'})
-        }
-    }
+        const defaults = (biom.comment && JSON.parse(biom.comment)?.defaultValues?.sample) || {};
+        const metadata = f.get('sample/metadata');
+        const existing = metadata.keys();
+        Object.keys(DEFAULTS_ON_SAMPLES).filter(name => Object.hasOwn(defaults, name) && !existing.includes(name)).forEach(name => {
+            metadata.create_dataset({name, data: new Array(biom.columns.length).fill(defaults[name]), shape: [biom.columns.length], dtype: DEFAULTS_ON_SAMPLES[name]})
+        })
     } catch (error) {
         console.log(error)
     }
    
 }
 
+/** Where each row (idx 0) or column (idx 1) starts in the sorted matrix, also those without any values */
 const getIndptr = (sparseMatrix, idx, size) => {
-    // idx 0 for rows, 1 for columns
-    let index = sparseMatrix[0][idx];
-    let indptr = [index];
-    for (let i = 1; i < sparseMatrix.length; i++) {
-        if (sparseMatrix[i][idx] > index) {
-            indptr.push(i)
-            index = sparseMatrix[i][idx];
-        }
+    const indptr = new Array(size + 1).fill(0);
+    sparseMatrix.forEach(entry => { indptr[entry[idx] + 1]++ });
+    for (let i = 0; i < size; i++) {
+        indptr[i + 1] += indptr[i];
     }
-    if (indptr.length <= size) {
-        indptr.push(sparseMatrix.length)
-    }
-    console.log(`Sparse matrix length ${new Set(sparseMatrix.map(e => e[idx])).size}, indptr length ${indptr.length}` )
-
     return indptr;
 }
 
-const getIndptr_new = (sparseMatrix, idx, size) => {
-    // idx 0 for rows, 1 for columns
-    let prev = 0;// sparseMatrix[0][idx];
-    
-    let indptr = sparseMatrix.map((row, i) => {
-        return i > prev ? 0:1
-    })
+const isBlank = data => data === undefined || data === null || (typeof data === 'string' && data.trim() === '') || Number.isNaN(data)
 
-    for (let i = 1; i < sparseMatrix.length; i++) {
-        if (sparseMatrix[i][idx] > index) {
-            indptr.push(i)
-            index = sparseMatrix[i][idx];
-        }
+// What people write in number columns when there is no number. May be followed by a reason, as in
+// "missing: control sample"
+const MISSING_VALUE = /^(na|n\/a|nan|null|none|nd|n\.d\.|unknown|missing|restricted access|not (applicable|available|collected|determined|measured|provided|recorded))(:.*)?$/i
+const isMissingValue = data => typeof data === 'string' && MISSING_VALUE.test(data.trim())
+
+// Number(true) is 1, but true is not a number
+const isNumber = data => ['number', 'string'].includes(typeof data) && !isNaN(Number(data))
+
+const toText = data => {
+    if(isBlank(data)){
+        return ""
     }
-    if (indptr.length <= size) {
-        indptr.push(sparseMatrix.length)
+    if(data instanceof Date){
+        return data.toISOString().split("T")[0]
     }
-    console.log(`Sparse matrix length ${new Set(sparseMatrix.map(e => e[idx])).size}, indptr length ${indptr.length}` )
-    return indptr;
+    return typeof data === 'object' && !Array.isArray(data) ? JSON.stringify(data) : data.toString()
 }
 
-
-const isBlank = data => typeof data === 'string' && data.trim() === ''
-
-const getTypeAndValues = (arr, attr) => {
-    let length = -1;
-    let type;
-    let allValuesAreNumbers = true;
-    let shape = [arr.length]
-    if (_.isArray(_.get(arr[0], attr))) {
-        console.log("It is an array "+attr)
-        shape.push(_.get(arr[0], attr).length)
+/**
+ * A column is stored as numbers if all its values are, apart from those that are blank or say that
+ * the value is missing. Otherwise all of it is text.
+ */
+const getTypeAndValues = (values, key) => {
+    const shape = [values.length];
+    const present = values.filter(v => !isBlank(v));
+    const numbers = present.filter(isNumber);
+    // "NA" can be an id, and "007" is not the same id as "7"
+    const allNumbers = key === 'id'
+        ? numbers.length === present.length && numbers.every(v => String(Number(v)) === String(v))
+        : numbers.length === present.length || (numbers.length > 0 && present.every(v => isNumber(v) || isMissingValue(v)));
+    if(allNumbers){
+        return { type: 'd', values: values.map(v => isBlank(v) || !isNumber(v) ? NaN : Number(v)), shape }
     }
-   // console.log(attr)
-    const values = arr.map(elm => {
-        const data = _.get(elm, attr)
 
-        // A blank cell does not make a column non-numeric, but it is not a number either:
-        // Number("") is 0, so it would be stored as 0 - a blank coordinate became 0,0
-        if(!isBlank(data) && (typeof data === 'object' || isNaN(Number(data)))){
-            allValuesAreNumbers = false;
-        }
-        if (_.isArray(data)) {
-            // haven´t figured out how to create array datatypes in h5wasm so far
-           
-            type = "S";
-            let str = data.toString()
-            if (str.length > length) {
-                length = str.length;
-            }
-        } else if (typeof data === 'string') {
-            type = 'S';
-            
-            if (data.length > length) {
-                length = data.length;
-            }
-        } else if (typeof data === 'number') {
-            type = 'd'
-        } else if(typeof data === 'object' && data instanceof Date) {
-            type = 'S';
-            const dateString = data.toISOString();
-            const datePart = dateString.split("T")[0]
-            length = datePart.length
-            return datePart;
-        }
-        return _.isUndefined(data) ? "" /* : (typeof data === 'object' && data instanceof Date) ? data.toString() */ : data;
-    })
-
-   /*  if(attr === 'e_value'){
-        console.log("e_value type "+ type)
+    const text = values.map(toText);
+    // use variable length string for the sequence
+    if(key === "DNA_sequence"){
+        return { type: 'S', values: text, shape }
     }
-    if(attr === 'e_value'){
-        console.log("e_value allValuesAreNumbers "+ allValuesAreNumbers)
-    } */
-    if(!type){
-        type = "S";
-        length = 1
-    } else if(allValuesAreNumbers){
-         type = 'd'
-    }
-    let key = attr.split('metadata.')?.[1]
-    // Skip columns with strings longer than MAX_FIXED_STRING_LENGTH, and report to the user which columns have been skipped. But what if the sequences are longer?
-    if( key !== "DNA_sequence" &&  type === 'S' && length > MAX_FIXED_STRING_LENGTH){
-        
+    // in bytes, as letters outside ASCII take more than one
+    const length = text.reduce((max, v) => Math.max(max, Buffer.byteLength(v)), 1);
+    // Skip columns with strings longer than MAX_FIXED_STRING_LENGTH, and report to the user which columns have been skipped.
+    if(length > MAX_FIXED_STRING_LENGTH){
         throw `Tried to create a ${length} length string for ${key}. We only support fixed strings up to ${MAX_FIXED_STRING_LENGTH}. The field ${key} is skipped in the hdf5 file`
     }
-    // use variable length string for the sequence
-    return {
-        type: ( key !== "DNA_sequence" &&  type === 'S' && length <= MAX_FIXED_STRING_LENGTH && length > 0) ? `${type}${length}` : type,
-        values: type === 'd' ? values.map(v => isBlank(v) ? NaN : v) : values,
-        shape
+    return { type: `S${length}`, values: text, shape }
+}
+
+const addColumn = (group, key, data) => {
+    const { type, values, shape } = getTypeAndValues(data, key);
+    if(!group.create_dataset({name: toHDF5name(key), data: values, shape, dtype: type})){
+        throw `The field ${key} could not be written to the hdf5 file`
     }
 }
 
 export const writeHDF5 = async (biom, hdf5file) => {
-    // const jsonString = await fs.promises.readFile(file, {encoding: 'utf-8'})
-
-    // const biom = await Biom.parse(jsonString, {});
-    // console.log(biom.shape);
-    // const h5wasm = await import("h5wasm");
     const errors = []
-    if(!h5wasm){
-        await init()
-    }
-    await h5wasm?.ready;
     let columnOrientedSparseMatrix = [...biom.data].sort((a, b) => {
         return a[1] - b[1]
     })
     let rowOrientedSparseMatrix =  [...biom.data].sort((a, b) => {
         return a[0] - b[0]
     })
-    let f;
     try {
-        f = new h5wasm.File(hdf5file, "w");
+      await withHDF5file(hdf5file, "w", (f) => {
 
         /**
          * 
@@ -241,7 +170,7 @@ export const writeHDF5 = async (biom, hdf5file) => {
 
         addGroupMetadataFromJson(f, biom)
 
-        const rowIds = getTypeAndValues(biom.rows, 'id')
+        const rowIds = getTypeAndValues(biom.rows.map(r => r.id), 'id')
         // console.log(rowIds)
        // f.get("observation").create_dataset("ids", rowIds.values, rowIds.shape, rowIds.type); //  <string> or <variable length string> A (N,) dataset of the observation IDs, where N is the total number of IDs
         f.get("observation").create_dataset({name:"ids", data: rowIds.values, shape: rowIds.shape, dtype: rowIds.type}); //  <string> or <variable length string> A (N,) dataset of the observation IDs, where N is the total number of IDs
@@ -253,7 +182,7 @@ export const writeHDF5 = async (biom, hdf5file) => {
         //f.get("observation/matrix").create_dataset("indptr", getIndptr(biom.data, 0, biom.rows.length), null, 'i'); // <int32> A (M+1,) dataset containing the compressed row offsets
         f.get("observation/matrix").create_dataset({name: "indptr", data: getIndptr(rowOrientedSparseMatrix, 0, biom.rows.length), dtype: 'i'}); // <int32> A (M+1,) dataset containing the compressed row offsets
 
-        const sampleIds = getTypeAndValues(biom.columns, 'id')
+        const sampleIds = getTypeAndValues(biom.columns.map(c => c.id), 'id')
         // console.log(sampleIds)
        // f.get("sample").create_dataset("ids", sampleIds.values, sampleIds.shape, sampleIds.type); //  <string> or <variable length string> A (N,) dataset of the observation IDs, where N is the total number of IDs
        f.get("sample").create_dataset({name: "ids", data: sampleIds.values, shape: sampleIds.shape, dtype: sampleIds.type}); //  <string> or <variable length string> A (N,) dataset of the observation IDs, where N is the total number of IDs
@@ -269,37 +198,17 @@ export const writeHDF5 = async (biom, hdf5file) => {
 
         // TODO Skip columns with strings longer than 1024 and report to the user which columns have been skipped
         
-        Object.keys(biom.columns[0].metadata).forEach(key => {
-            let data;
+        const addColumns = (group, elements, keys) => keys.forEach(key => {
             try {
-                data = getTypeAndValues(biom.columns, `metadata.${key}`);
-                // f.get('sample/metadata').create_dataset(key, data.values, data.shape, data.type)
-                f.get('sample/metadata').create_dataset({name: key, data: data.values, shape: data.shape, dtype: data.type})
+                addColumn(group, key, elements.map(e => e.metadata[key]))
             } catch (error) {
-               // console.log("Error hdf5 column: "+key+ " Type "+data.type)
-              //  console.log(data.values)
                 console.log(error)
-                errors.push(error)
+                // sent on as JSON, where an Error has no content
+                errors.push(error?.message ?? error)
             }
         })
-
-
-        
-            Object.keys(biom.rows[0].metadata).filter(k => !['taxonomy'].includes(k)).forEach(key => {
-                let data;
-                
-            try {
-                data = getTypeAndValues(biom.rows, `metadata.${key}`);    
-                // f.get('observation/metadata').create_dataset(key, data.values, null, data.type)
-                f.get('observation/metadata').create_dataset({name: key,data: data.values, dtype: data.type})
-
-            } catch (error) {
-               // console.log("Error hdf5 row: "+key + " Type "+data.type)
-               // console.log(data.values)
-                console.log(error)
-                errors.push(error)
-            }
-            })
+        addColumns(f.get('sample/metadata'), biom.columns, Object.keys(biom.columns[0].metadata))
+        addColumns(f.get('observation/metadata'), biom.rows, Object.keys(biom.rows[0].metadata).filter(k => k !== 'taxonomy'))
 
             try {
                 const taxonomy =  biom.rows.map(getTaxonomyArray);
@@ -312,126 +221,47 @@ export const writeHDF5 = async (biom, hdf5file) => {
             
             fillInDefaultValues(f, biom)
 
-        f.close()
+      })
         return { errors: errors}
 
     } catch (error) {
-        if (f?.close && typeof f.close === 'function') {
-            f.close()
-        }
         console.log(error)
-        errors.push(error)
+        errors.push(error?.message ?? error)
         return {errors}
     }
 
 }
 
-// returns a Biom object
-export const readHDF5 = async (hdf5file) => {
-    // const h5wasm = await import("h5wasm");
-    if(!h5wasm){
-        await init()
-    }
-    await h5wasm?.ready ;
-
-    let f = new h5wasm.File(hdf5file/* "rich_sparse_otu_table_hdf5.biom" */, "r");
-    console.log(f.keys())
-    const data = f.get("observation/matrix/data").to_array();
-    const indices = f.get("observation/matrix/indices").to_array();
-    const indptr = f.get("observation/matrix/indptr").to_array();
-    const sampleIds = f.get("sample/ids").to_array()
+/**
+ * Returns a Biom object with the ids and the OTU table. The metadata in the file is left out: it
+ * takes most of the time to read, and is replaced by that from the taxonomy and sample files.
+ */
+export const readHDF5 = async (hdf5file) => withHDF5file(hdf5file, "r", (f) => {
     const observationIds = f.get("observation/ids").to_array()
+    const sampleIds = f.get("sample/ids").to_array()
+    const data = []
+    forEachValue(getSparseMatrix(f), (row, column, value) => { data.push([row, column, value]) })
 
-    // console.log(f.get("observation/matrix/data").dtype)
-    // console.log(f.get("observation/matrix/indices").to_array())
-    // console.log(f.get("observation/matrix/indptr").to_array())
-    // console.log(f.get("sample/metadata").keys())
-
-    let sampleMetaData = {};
-    f.get("sample/metadata").keys().forEach(key => {
-        sampleMetaData[key] = f.get(`sample/metadata/${key}`).to_array()
-    });
-
-    let observationMetaData = {};
-    f.get("observation/metadata").keys().forEach(key => {
-        observationMetaData[key] = f.get(`observation/metadata/${key}`).to_array()
-    });
-    // console.log( f.get(`observation/metadata/taxonomy`).dtype)
-    let indptrIdx = 0;
-    let numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-    const sparseMatrix = data.map((d, idx) => {
-        let res = [indptrIdx, indices[idx], d];
-        numRows--;
-        if (numRows === 0) {
-            indptrIdx++
-            numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-        }
-        return res;
+    const attribute = (name, fallback) => f.attrs[name]?.value || fallback
+    return new Biom({
+        id: attribute("id", "No Table ID"),
+        format: attribute("format", "Biological Observation Matrix 1.0.0"),
+        format_url: attribute("format_url", "http://biom-format.org/documentation/format_versions/biom-1.0.html"),
+        type: attribute("type", "OTU table"),
+        date: new Date().toISOString(),
+        generated_by: generatedByString,
+        rows: observationIds.map(id => ({ id, metadata: {} })),
+        columns: sampleIds.map(id => ({ id, metadata: {} })),
+        matrix_type: 'sparse',
+        shape: [observationIds.length, sampleIds.length],
+        data
     })
-
-    const rows = observationIds.map((id, idx) => ({
-        id, metadata: Object.keys(observationMetaData).reduce((acc, curr) => {
-            // console.log(curr)
-            acc[curr] = observationMetaData[curr][idx]
-            return acc;
-        }, {})
-    }))
-
-    const columns = sampleIds.map((id, idx) => ({
-        id, metadata: Object.keys(sampleMetaData).reduce((acc, curr) => {
-            // console.log(curr)
-            acc[curr] = sampleMetaData[curr][idx];
-            return acc;
-        }, {})
-    }))
-   
-
-    // console.log(JSON.stringify(sparseMatrix, null, 2))
-    try {
-        const id = _.get(f.get("/"), 'attrs["id"].value', 'No Table ID')
-        const format = _.get(f.get("/"), 'attrs["format"].value', "Biological Observation Matrix 1.0.0")
-        const format_url = _.get(f.get("/"), 'attrs["format_url"].value', 'http://biom-format.org/documentation/format_versions/biom-1.0.html')
-        const type = _.get(f.get("/"), 'attrs["type"].value') || "OTU table"
-        console.log(`TYPE ${typeof type}`)
-        const date = new Date().toISOString();
-        const generated_by = generatedByString;
-        const biom = new Biom({
-            id,
-            format,
-            format_url,
-            type,
-            date,
-            generated_by,
-            rows,
-            columns,
-            matrix_type: 'sparse',
-            shape: [observationIds.length, sampleIds.length],
-            data: sparseMatrix
-        })
-
-        return biom
-        // console.log(JSON.stringify(biom, null, 2)) 
-    } catch (error) {
-        console.log(error)
-    }
-}
+})
 
 export const readHDF5data = async (hdf5file, paths) => {
-    // const h5wasm = await import("h5wasm");
-    
     try {
-        if(!h5wasm){
-            await init()
-        }
-        await h5wasm?.ready ;  
-        let f = new h5wasm.File(hdf5file/* "rich_sparse_otu_table_hdf5.biom" */, "r");
-
-        const data = paths.reduce((acc, cur) => {
-            acc[cur] =  f.get(cur)?.to_array();
-            return acc
-        },{})
-        f.close()
-        return data;
+        return await withHDF5file(hdf5file, "r", (f) =>
+            Object.fromEntries(paths.map(path => [path, f.get(path)?.to_array()])))
     } catch (error) {
         console.log(`readHDF5data  error`)
         console.log(error)
