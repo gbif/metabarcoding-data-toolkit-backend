@@ -1,4 +1,4 @@
-import {getSamplesForGeoJson, getSamples, getSampleMetadataTypes, getSampleTaxonomy, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleDiversity, getRarefactionCurves, getAccumulationCurves, getTaxonomyForAllSamples, getMetrics} from "../metrics/index.js"
+import {getSamplesForGeoJson, getSamples, getSampleMetadataTypes, getSampleTaxonomy, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleDiversity, getRarefactionCurves, getAccumulationCurves, getTaxonomyForAllSamples, getTaxaPrSample, getMostCommonTaxa, TAXON_RANKS, getMetrics} from "../metrics/index.js"
 import { fileAtPathExists, getCurrentDatasetVersion, readMetrics, writeMetricsToFile, getProcessingReport} from '../util/filesAndDirectories.js'
 import { filterAndValidateCoordinates } from "../validation/coordinates.js"
 import config from '../config.js'
@@ -110,6 +110,32 @@ export default  (app) => {
               }
           }   
         
+    })
+
+    // The taxa of all samples at one rank, added up for the barplot
+    app.get("/dataset/:id/data/taxonomy/barplot", async (req, res) => {
+        const { rank, measure } = req.query;
+        if (!TAXON_RANKS.includes(rank) || !['reads', 'otus'].includes(measure)) {
+            res.sendStatus(400);
+            return;
+        }
+        try {
+            const version = req.query.version || await getCurrentDatasetVersion(req.params.id)
+            res.send(await getTaxaPrSample(`${config.dataStorage}${req.params.id}/${version}/data.biom.h5`, rank, measure === 'reads'))
+        } catch (error) {
+            console.log(error)
+            res.sendStatus(500)
+        }
+    })
+
+    app.get("/dataset/:id/data/taxonomy/top", async (req, res) => {
+        try {
+            const version = req.query.version || await getCurrentDatasetVersion(req.params.id)
+            res.send(await getMostCommonTaxa(`${config.dataStorage}${req.params.id}/${version}/data.biom.h5`))
+        } catch (error) {
+            console.log(error)
+            res.sendStatus(500)
+        }
     })
 
     app.get("/dataset/:id/data/taxonomy", async (req, res) => {

@@ -14,7 +14,7 @@ import { readHDF5, writeHDF5 } from '../../converters/hdf5.js';
 import { withHDF5file } from '../../util/hdf5.js';
 import {
     getAccumulationCurves, getMetrics, getRarefactionCurves, getSampleCountPrOtu, getSampleDiversity, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleMetadataTypes,
-    getSamples, getSamplesForGeoJson, getSampleTaxonomy
+    getMostCommonTaxa, getSamples, getSamplesForGeoJson, getSampleTaxonomy, getTaxaPrSample
 } from '../../metrics/index.js';
 
 let directory;
@@ -217,4 +217,33 @@ test('samples cannot be grouped by a column with more than 30 values', async () 
     await write({ samples, data: samples.map((_, i) => [0, i, 1]) });
     assert.equal(await getAccumulationCurves(file, 'site'), null);
     assert.equal((await getAccumulationCurves(file)).curves[0].sampleCount, 31);
+});
+
+test('the taxa of the samples are added up for the barplot', async () => {
+    const otus = [{ class: 'Aves' }, { class: 'Aves' }, { class: 'Mammalia' }, {}];
+    await write({ otus, data: [[0, 0, 5], [0, 2, 1], [1, 0, 2], [2, 2, 20], [3, 2, 4]] });
+
+    assert.deepEqual(await getTaxaPrSample(file, 'class', true), {
+        taxa: [{ name: 'Mammalia', values: [0, 0, 20] }, { name: 'Aves', values: [7, 0, 1] }],
+        other: null,
+        notClassified: [0, 0, 4]
+    });
+    assert.deepEqual(await getTaxaPrSample(file, 'class', false), {
+        taxa: [{ name: 'Aves', values: [2, 0, 1] }, { name: 'Mammalia', values: [0, 0, 1] }],
+        other: null,
+        notClassified: [0, 0, 1]
+    });
+    // there is no column for the order
+    assert.deepEqual(await getTaxaPrSample(file, 'order', true), { taxa: [], other: null, notClassified: [7, 0, 25] });
+
+    const { class: classes, order } = await getMostCommonTaxa(file);
+    assert.deepEqual([classes, order], [['Aves', 'Mammalia'], []]);
+});
+
+test('taxa after the ten most common are shown together', async () => {
+    const otus = Array.from({ length: 12 }, (_, i) => ({ genus: `genus ${i}` }));
+    await write({ otus, data: otus.map((_, i) => [i, i % 3, 100 - i]) });
+    const { taxa, other, notClassified } = await getTaxaPrSample(file, 'genus', true);
+    assert.deepEqual(taxa.map(taxon => taxon.name), otus.slice(0, 10).map(otu => otu.genus));
+    assert.deepEqual([other, notClassified], [[0, 90, 89], null]);
 });
