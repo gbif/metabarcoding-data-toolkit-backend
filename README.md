@@ -45,7 +45,7 @@ Logins are checked against GBIF accounts, after which the MDT issues its own tok
 # API
 This section describes the API methods needed to run a dataset through the MDT, from raw data files to a Darwin Core Archive, published to GBIF.org.
 
-In the examples below, the base url of the API is assumed to be `https://mdt.gbif.org/service`. You will need to modify the examples to use the base url of your MDT installation.
+In the examples below, the base url of the API is assumed to be `https://mdt.gbif.org/service`. You will need to modify the examples to use the base url of your MDT installation (see the [list of MDT installations](https://doi.org/10.35035/doc-wkpc-m352#mdt_installations)). The base url is the address of the installation followed by `/service`.
 
 Calls that change a dataset need a token, and so does validation. Reading a dataset, its status and its files does not. Valid values for the fields below can be looked up: [Darwin Core terms](https://mdt.gbif.org/service/terms/dwc), [required terms](https://mdt.gbif.org/service/terms/required), [terms that can have a default value](https://mdt.gbif.org/service/terms/defaultvalue), [target genes](https://mdt.gbif.org/service/enum/target-gene), [licenses](https://mdt.gbif.org/service/enum/license) and [file types](https://mdt.gbif.org/service/enum/file-types).
 
