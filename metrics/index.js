@@ -107,6 +107,90 @@ export const getTaxonomyForAllSamples = async  (hdf5file, summary) => {
     })
 }
 
+export const TAXON_RANKS = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus'];
+const TOP_TAXA = 10;
+
+/** The taxon of each OTU at a rank, as an index in names. OTUs without a value have 0. */
+const getTaxa = (f, rank, otuCount) => {
+    const names = [null];
+    const taxonOfOtu = new Uint32Array(otuCount);
+    const values = f.get(`observation/metadata/${rank}`)?.to_array();
+    if (values) {
+        const indexOf = new Map();
+        values.forEach((name, otu) => {
+            if (!name) {
+                return;
+            }
+            if (!indexOf.has(name)) {
+                indexOf.set(name, names.length);
+                names.push(name);
+            }
+            taxonOfOtu[otu] = indexOf.get(name);
+        });
+    }
+    return { names, taxonOfOtu };
+}
+
+/** The indexes in names of the taxa with the highest totals, highest first */
+const getTopTaxa = ({ names, taxonOfOtu }, totalOfOtu) => {
+    const totals = new Float64Array(names.length);
+    totalOfOtu.forEach((total, otu) => { totals[taxonOfOtu[otu]] += total });
+    return names.map((_, taxon) => taxon).slice(1)
+        .filter(taxon => totals[taxon] > 0)
+        .sort((a, b) => totals[b] - totals[a])
+        .slice(0, TOP_TAXA);
+}
+
+/** For each OTU its number of reads, or the number of samples it is in */
+const getTotalOfOtu = (matrix, byReads) => {
+    const totals = new Float64Array(matrix.indptr.length - 1);
+    forEachValue(matrix, (otu, sample, reads) => {
+        if (reads > 0) {
+            totals[otu] += byReads ? reads : 1;
+        }
+    });
+    return totals;
+}
+
+/**
+ * The reads or the number of OTUs of each sample, for the most common taxa at a rank, for all other
+ * taxa together, and for the OTUs that are not classified at that rank. other and notClassified are
+ * null if there are none. The values are in the order of the samples in the file.
+ */
+export const getTaxaPrSample = async (hdf5file, rank, byReads) => withHDF5file(hdf5file, "r", (f) => {
+    const [sampleCount] = f.get("sample/ids").shape;
+    const matrix = getSparseMatrix(f);
+    const taxa = getTaxa(f, rank, matrix.indptr.length - 1);
+    const top = getTopTaxa(taxa, getTotalOfOtu(matrix, byReads));
+
+    const rows = Array.from({ length: top.length + 2 }, () => new Array(sampleCount).fill(0));
+    const [other, notClassified] = rows.slice(top.length);
+    const rowOfTaxon = taxa.names.map(() => other);
+    rowOfTaxon[0] = notClassified;
+    top.forEach((taxon, i) => { rowOfTaxon[taxon] = rows[i] });
+    forEachValue(matrix, (otu, sample, reads) => {
+        if (reads > 0) {
+            rowOfTaxon[taxa.taxonOfOtu[otu]][sample] += byReads ? reads : 1;
+        }
+    });
+    const orNull = (row) => row.some(value => value > 0) ? row : null;
+    return {
+        taxa: top.map((taxon, i) => ({ name: taxa.names[taxon], values: rows[i] })),
+        other: orNull(other),
+        notClassified: orNull(notClassified)
+    };
+})
+
+/** The names of the taxa that are found most often, for each rank */
+export const getMostCommonTaxa = async (hdf5file) => withHDF5file(hdf5file, "r", (f) => {
+    const matrix = getSparseMatrix(f);
+    const totalOfOtu = getTotalOfOtu(matrix, false);
+    return Object.fromEntries(TAXON_RANKS.map(rank => {
+        const taxa = getTaxa(f, rank, totalOfOtu.length);
+        return [rank, getTopTaxa(taxa, totalOfOtu).map(taxon => taxa.names[taxon])];
+    }));
+})
+
 // Dates and coordinates are optional, so a dataset without them just has no scope
 export const getGeographicScope =  (f) => {
     // samples with a blank or invalid coordinate are left out rather than counted as 0
