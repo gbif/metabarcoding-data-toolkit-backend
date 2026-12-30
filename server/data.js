@@ -1,4 +1,4 @@
-import {getSamplesForGeoJson, getSamples, getSampleMetadataTypes, getSampleTaxonomy, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleDiversity, getRarefactionCurves, getTaxonomyForAllSamples, getMetrics} from "../metrics/index.js"
+import {getSamplesForGeoJson, getSamples, getSampleMetadataTypes, getSampleTaxonomy, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleDiversity, getRarefactionCurves, getAccumulationCurves, getTaxonomyForAllSamples, getMetrics} from "../metrics/index.js"
 import { fileAtPathExists, getCurrentDatasetVersion, readMetrics, writeMetricsToFile, getProcessingReport} from '../util/filesAndDirectories.js'
 import { filterAndValidateCoordinates } from "../validation/coordinates.js"
 import config from '../config.js'
@@ -252,6 +252,27 @@ export default  (app) => {
             const version = req.query.version || await getCurrentDatasetVersion(req.params.id)
             const sampleIndex = sample === undefined ? undefined : Number(sample)
             res.send(await getRarefactionCurves(`${config.dataStorage}${req.params.id}/${version}/data.biom.h5`, sampleIndex))
+        } catch (error) {
+            console.log(error)
+            res.sendStatus(500)
+        }
+    })
+
+    // One curve for all samples, or one for each value of the metadata column in ?groupBy=
+    app.get("/dataset/:id/data/accumulation", async (req, res) => {
+        const { groupBy } = req.query;
+        if (groupBy !== undefined && typeof groupBy !== 'string') {
+            res.sendStatus(400);
+            return;
+        }
+        try {
+            const version = req.query.version || await getCurrentDatasetVersion(req.params.id)
+            const result = await getAccumulationCurves(`${config.dataStorage}${req.params.id}/${version}/data.biom.h5`, groupBy)
+            if (result) {
+                res.send(result)
+            } else {
+                res.status(400).send({ error: `The samples cannot be grouped by ${groupBy}` })
+            }
         } catch (error) {
             console.log(error)
             res.sendStatus(500)

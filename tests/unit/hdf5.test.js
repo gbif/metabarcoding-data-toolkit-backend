@@ -13,7 +13,7 @@ import path from 'node:path';
 import { readHDF5, writeHDF5 } from '../../converters/hdf5.js';
 import { withHDF5file } from '../../util/hdf5.js';
 import {
-    getMetrics, getRarefactionCurves, getSampleCountPrOtu, getSampleDiversity, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleMetadataTypes,
+    getAccumulationCurves, getMetrics, getRarefactionCurves, getSampleCountPrOtu, getSampleDiversity, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleMetadataTypes,
     getSamples, getSamplesForGeoJson, getSampleTaxonomy
 } from '../../metrics/index.js';
 
@@ -187,4 +187,34 @@ test('there are at most 200 rarefaction curves', async () => {
     assert.equal(sampleCount, 250);
     assert.equal(new Set(curves.map(c => c.sampleIndex)).size, 200);
     assert.deepEqual([curves[0].sampleIndex, curves.at(-1).sampleIndex], [0, 249]);
+});
+
+test('accumulation curves', async () => {
+    // otu0 is in samples 0, 1 and 2, otu1 in 0 and otu2 in 2. Sample 3 has no reads, and 4 no habitat
+    const data = [[0, 0, 5], [0, 1, 1], [0, 2, 3], [1, 0, 2], [2, 2, 4], [2, 4, 1]];
+    const samples = ['forest', 'forest', 'meadow', 'meadow', ''].map(habitat => ({ 'habitat/type': habitat }));
+    await write({ samples, data });
+
+    const all = await getAccumulationCurves(file);
+    assert.equal(all.missing, 1);
+    assert.deepEqual(all.curves.map(c => c.sampleCount), [4]);
+    // the mean number of OTUs in one sample: 2, 1, 2 and 1
+    assert.deepEqual([all.curves[0].samples[0], all.curves[0].otus[0]], [1, 1.5]);
+    assert.deepEqual([all.curves[0].samples.at(-1), all.curves[0].otus.at(-1)], [4, 3]);
+
+    assert.deepEqual(await getAccumulationCurves(file, 'habitat/type'), {
+        missing: 2,
+        curves: [
+            { name: 'forest', sampleCount: 2, samples: [1, 2], otus: [1.5, 2] },
+            { name: 'meadow', sampleCount: 1, samples: [1], otus: [2] }
+        ]
+    });
+    assert.equal(await getAccumulationCurves(file, 'no such column'), null);
+});
+
+test('samples cannot be grouped by a column with more than 30 values', async () => {
+    const samples = Array.from({ length: 31 }, (_, i) => ({ site: `site ${i}` }));
+    await write({ samples, data: samples.map((_, i) => [0, i, 1]) });
+    assert.equal(await getAccumulationCurves(file, 'site'), null);
+    assert.equal((await getAccumulationCurves(file)).curves[0].sampleCount, 31);
 });

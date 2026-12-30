@@ -1,7 +1,7 @@
 import _ from 'lodash'
 import { mean, std } from 'mathjs'
 import {getSimilarityPlots} from './ordination.js'
-import {getRarefactionCurve} from './rarefaction.js'
+import {getAccumulationCurve, getRarefactionCurve} from './rarefaction.js'
 import {forEachValue, fromHDF5name, getSparseMatrix, toHDF5name, withHDF5file} from '../util/hdf5.js'
 import {isValidDecimalLatitude, isValidDecimalLongitude} from '../validation/coordinates.js'
 
@@ -363,6 +363,69 @@ export const getRarefactionCurves = async (hdf5file, sampleIndex) => withHDF5fil
         wholeNumbers: true,
         sampleCount: withReads.length,
         curves: selected.map(i => ({ sampleIndex: i, ...getRarefactionCurve(counts.get(i)) }))
+    };
+})
+
+export const MAX_ACCUMULATION_GROUPS = 30;
+
+/**
+ * Species accumulation curves: one for all samples, or one for each value of a sample metadata column.
+ * Samples without reads or without a value are left out, and counted in missing. Returns null if there
+ * is no such column, or if it has more than MAX_ACCUMULATION_GROUPS values.
+ */
+export const getAccumulationCurves = async (hdf5file, column) => withHDF5file(hdf5file, "r", (f) => {
+    const [sampleCount] = f.get("sample/ids").shape;
+    let names = new Array(sampleCount).fill("");
+    if (column !== undefined) {
+        const values = f.get(`sample/metadata/${toHDF5name(column)}`)?.to_array?.();
+        if (!values) {
+            return null;
+        }
+        names = values.map(value => value === null || Number.isNaN(value) || `${value}`.trim() === "" ? null : `${value}`);
+    }
+    const matrix = getSparseMatrix(f);
+    const hasReads = new Uint8Array(sampleCount);
+    matrix.data.forEach((reads, i) => {
+        if (reads > 0) {
+            hasReads[matrix.indices[i]] = 1;
+        }
+    });
+    const groups = new Map();
+    const groupOfSample = names.map((name, i) => {
+        if (name === null || !hasReads[i]) {
+            return null;
+        }
+        if (!groups.has(name)) {
+            groups.set(name, { name, sampleCount: 0, otusByOccupancy: new Map(), occupancy: 0 });
+        }
+        const group = groups.get(name);
+        group.sampleCount++;
+        return group;
+    });
+    if (groups.size > MAX_ACCUMULATION_GROUPS) {
+        return null;
+    }
+    const all = [...groups.values()];
+    const finishOtu = () => all.forEach(group => {
+        if (group.occupancy > 0) {
+            group.otusByOccupancy.set(group.occupancy, (group.otusByOccupancy.get(group.occupancy) || 0) + 1);
+            group.occupancy = 0;
+        }
+    });
+    let currentOtu;
+    forEachValue(matrix, (otu, sample, reads) => {
+        if (otu !== currentOtu) {
+            finishOtu();
+            currentOtu = otu;
+        }
+        if (reads > 0 && groupOfSample[sample]) {
+            groupOfSample[sample].occupancy++;
+        }
+    });
+    finishOtu();
+    return {
+        missing: groupOfSample.filter(group => group === null).length,
+        curves: all.map(({ name, sampleCount, otusByOccupancy }) => ({ name, sampleCount, ...getAccumulationCurve(otusByOccupancy, sampleCount) }))
     };
 })
 
