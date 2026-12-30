@@ -14,6 +14,7 @@ import { dwcQueue } from './dwc.js';
 import { dwcDpQueue } from './dwcdp.js';
 import { mappingReadiness } from '../validation/readiness.js';
 import { isValidationRunning } from './validation.js';
+import { currentStep } from '../util/jobStatus.js'
 
 const q = queue(async (options) => {
     const id = options?.id;
@@ -244,10 +245,11 @@ export default (app) => {
         } else {
 
             try {
+                 const running = runningJobs.has(req.params.id)
                  const report = await getProcess(req, res)
-                    if (report?.steps) {
-                        const filteredSteps = report?.steps.filter(s => s?.status !== 'pending' && !!s?.name)
-                        res.json(filteredSteps[filteredSteps.length -1])
+                    const step = currentStep(report?.steps, running)
+                    if (step) {
+                        res.json(step)
                     } else {
                         res.sendStatus(404)
                     }

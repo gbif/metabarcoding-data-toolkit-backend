@@ -10,6 +10,7 @@ import queue from 'async/queue.js';
 import DWCDPSTEPS from '../enum/dwcDpSteps.js'
 import runningJobs from '../workers/runningJobs.js';
 import { createDwcDP} from '../workers/supervisor.js'
+import { currentStep } from '../util/jobStatus.js'
 
 
 
@@ -215,10 +216,11 @@ export default  (app) => {
         } else {
 
             try {
+                const running = runningJobs.has(`${req.params.id}:dwcdp`)
                 const report = await getDwcDpProcess(req, res)
-                if (report?.dwcdp?.steps) {
-                    const filteredSteps = report?.dwcdp?.steps.filter(s => s?.status !== 'pending' && !!s?.name)
-                    res.json(filteredSteps[filteredSteps.length -1])
+                const step = currentStep(report?.dwcdp?.steps, running)
+                if (step) {
+                    res.json(step)
                 } else {
                     res.sendStatus(404)
                 }

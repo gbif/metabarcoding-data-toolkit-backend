@@ -12,6 +12,7 @@ import runningJobs from '../workers/runningJobs.js';
 import {createDwc} from '../workers/supervisor.js'
 import base64 from 'base-64';
 import axios from '../node_modules/axios/index.js';
+import { currentStep } from '../util/jobStatus.js'
 
 //const runningJobs = new Map();
 
@@ -335,8 +336,8 @@ export const addNetwork = async (req, res) => {
 
     } catch (error) {
         console.log(error)
-    }
         res.sendStatus(500)
+    }
 }
 
 const getDwcProcess = async (req, res) => {
@@ -409,10 +410,11 @@ export default  (app) => {
         } else {
 
             try {
+                const running = runningJobs.has(`${req.params.id}:dwc`)
                 const report = await getDwcProcess(req, res)
-                if (report?.dwc?.steps) {
-                    const filteredSteps = report?.dwc?.steps.filter(s => s?.status !== 'pending' && !!s?.name)
-                    res.json(filteredSteps[filteredSteps.length -1])
+                const step = currentStep(report?.dwc?.steps, running)
+                if (step) {
+                    res.json(step)
                 } else {
                     res.sendStatus(404)
                 }
