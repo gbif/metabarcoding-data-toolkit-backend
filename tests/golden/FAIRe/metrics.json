@@ -197,6 +197,19 @@
         "order": "Beloniformes",
         "phylum": "Chordata",
         "scientificName": "Parexocoetus sp."
+      },
+      {
+        "key": "14",
+        "val": 2,
+        "DNA_sequence": "CCCCGAAAAAAACTAAACAAGTAAATAAAACCCTAATCTCCACAGAGGGGAGGTAAGTCGTAA",
+        "class": "Actinopterygii",
+        "family": "Hemiramphidae",
+        "genus": "-",
+        "id": "Gua_Boui_T_2021_31",
+        "kingdom": "Animalia",
+        "order": "Beloniformes",
+        "phylum": "Chordata",
+        "scientificName": "Hemiramphidae"
       }
     ],
     "singletonsTotal": 28

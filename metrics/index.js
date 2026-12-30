@@ -1,168 +1,81 @@
 import _ from 'lodash'
 import { mean, std } from 'mathjs'
 import {getSimilarityPlots} from './ordination.js'
+import {forEachValue, fromHDF5name, getSparseMatrix, toHDF5name, withHDF5file} from '../util/hdf5.js'
 import {isValidDecimalLatitude, isValidDecimalLongitude} from '../validation/coordinates.js'
 
 export const CARDINALITY_LIMIT = 1000 * 70000; // 1000 samples, 70000 OTUs
 
-let h5wasm;
+export const getSamplesForGeoJson = async (hdf5file) => withHDF5file(hdf5file, "r", (f) => ({
+    id: f.get('sample/metadata/id').to_array(),
+    decimalLatitude: f.get('sample/metadata/decimalLatitude').to_array(),
+    decimalLongitude: f.get('sample/metadata/decimalLongitude').to_array()
+}))
 
-
-const init = async () => {
-    h5wasm = await import("h5wasm/node");
-    await h5wasm?.ready
-    return h5wasm
-}
-
-init();
-
-
-
-export const getSamplesForGeoJson = async (hdf5file) => {
-    try {
-        let f = new h5wasm.File(hdf5file, "r");
-    let decimalLongitude = f.get('sample/metadata/decimalLongitude').to_array() //.filter(l => !isNaN(Number(l) && Number(l) <= 180 && Number(l) >= -180))
-    let decimalLatitude = f.get('sample/metadata/decimalLatitude').to_array() // .filter(l => !isNaN(Number(l) && Number(l) <= 90 && Number(l) >= -90))
-    let id = f.get('sample/metadata/id').to_array()
-        
-    f.close()
-    return {id, decimalLatitude, decimalLongitude}
-    } catch (error) {
-        throw error
-    }
-    
-
-}
-
-export const getSamples = async (hdf5file) => {
-    try {
-    let f = new h5wasm.File(hdf5file, "r");
-    let res = {};
-    let keys = f.get('sample/metadata').keys(); //.to_array()
-    // console.log(keys)
-    keys.forEach(key => {
-        res[key] = f.get(`sample/metadata/${key}`).to_array();
-    })
-    f.close()
-    return res;
-} catch (error) {
-    throw error
-}
-
-}
-
-// The OTU table as compressed sparse rows, one row per OTU
-export const getSparseMatrix = (f) => ({
-    data: f.get("observation/matrix/data").value,
-    indices: f.get("observation/matrix/indices").value,
-    indptr: f.get("observation/matrix/indptr").value
+export const getSamples = async (hdf5file) => withHDF5file(hdf5file, "r", (f) => {
+    const metadata = f.get('sample/metadata');
+    return Object.fromEntries(metadata.keys().map(name => [fromHDF5name(name), metadata.get(name).to_array()]))
 })
 
-export const getSampleTaxonomy = async  (hdf5file, sampleIndex) => {
+// Why do we put the id in the taxonomy? It is the only unique handle for an ASV, the scientificName could very well be non-unique across taxa/ASVs
+const TAXONOMY_COLUMNS = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'id'];
 
-    if(!h5wasm){
-        await init()
-    }
-    await h5wasm?.ready;
-
-    let f = new h5wasm.File(hdf5file, "r");
-    const data = f.get("observation/matrix/data").to_array();
-    const indices = f.get("observation/matrix/indices").to_array();
-    const indptr = f.get("observation/matrix/indptr").to_array();
-
-    let observationMetaData = {};
-    // Why do we put the id in the taxonomy? It is the only unique handle for an ASV, the scientificName could very well be non-unique across taxa/ASVs
-    f.get("observation/metadata").keys().filter(key => ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'id'].includes(key)).forEach(key => {
-        observationMetaData[key] = f.get(`observation/metadata/${key}`).to_array()
-    });
-    // console.log( f.get(`observation/metadata/taxonomy`).dtype)
-    let indptrIdx = 0;
-    let numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-    const sparseMatrix = data.map((d, idx) => {
-        let res = [indptrIdx, indices[idx], d];
-        numRows--;
-        if (numRows === 0) {
-            indptrIdx++
-            numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
+/** The values of a column for the given rows, in ascending order. Reads only the parts of the file that have them. */
+const readRows = (dataset, rows) => {
+    const CHUNK = 1000;
+    const [size] = dataset.shape;
+    let start = 0;
+    let end = 0;
+    let values;
+    return rows.map(row => {
+        if(row >= end){
+            start = row - row % CHUNK;
+            end = Math.min(start + CHUNK, size);
+            values = dataset.slice([[start, end]]);
         }
-        return res;
+        return values[row - start];
     })
-    const idx = Number(sampleIndex);
-    const parentMap = new Map();
-    const filteredSparseMatrix = sparseMatrix.filter(row => row[1] === idx);
-    const headers = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'id'].filter(h => Object.keys(observationMetaData).includes(h));
+}
 
-    const result = filteredSparseMatrix.map(row => {
+export const getSampleTaxonomy = async (hdf5file, sampleIndex) => withHDF5file(hdf5file, "r", (f) => {
+    const idx = Number(sampleIndex);
+    const rows = [];
+    const readCounts = [];
+    forEachValue(getSparseMatrix(f), (row, column, value) => {
+        if(column === idx){
+            rows.push(row);
+            readCounts.push(value);
+        }
+    })
+
+    const metadata = f.get("observation/metadata");
+    const existing = metadata.keys();
+    const headers = TAXONOMY_COLUMNS.filter(h => existing.includes(h));
+    const columns = headers.map(h => readRows(metadata.get(h), rows));
+    const parentMap = new Map();
+
+    const result = rows.map((row, n) => {
         let obj = {};
         let _id = ""
-        for(let i = 0; i < headers.length; i++){
-            obj[headers[i]] = observationMetaData[headers[i]][row[0]]
+        headers.forEach((header, i) => {
+            const value = columns[i][n];
+            obj[header] = value;
             if(i === headers.length -1){
-                obj.name = observationMetaData[headers[i]][row[0]]
+                obj.name = value
                 obj.parent = _id
                 obj.rank = "ASV"
                 obj.value = 1;
+            } else {
+                parentMap.set(`${_id}${value}_`, {parentId : _id, name: value, rank: header})
             }
-            if(i < headers.length -1){
-                let id = `${_id}${observationMetaData[headers[i]][row[0]]}_`;
-                parentMap.set(id, {parentId : _id, name: observationMetaData[headers[i]][row[0]], rank: headers[i]})
-            }
-            
-            _id += observationMetaData[headers[i]][row[0]] +"_"
-            
-        }
-        obj.readCount = row[2];
-
+            _id += value +"_"
+        })
+        obj.readCount = readCounts[n];
         return obj;
     })
 
-    f.close()
     return [...result, ...Array.from(parentMap).map(t => ({id: t[0] || "", parent: t[1].parentId, name: t[1].name, rank: t[1].rank}))];
-}
-
-
-export const getSampleCompositions = async  (hdf5file) => {
-    if(!h5wasm){
-        await init()
-    }
-    await h5wasm?.ready;
-    let f = new h5wasm.File(hdf5file, "r");
-    const data = f.get("observation/matrix/data").to_array();
-    const indices = f.get("observation/matrix/indices").to_array();
-    const indptr = f.get("observation/matrix/indptr").to_array();
-
-  /*   let observationMetaData = {};
-    // Why do we put the id in the taxonomy? It is the only unique handle for an ASV, the scientificName could very well be non-unique across taxa/ASVs
-    f.get("observation/metadata").keys().filter(key => ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'id'].includes(key)).forEach(key => {
-        const rankData = f.get(`observation/metadata/${key}`);
-        observationMetaData[key] = rankData ? rankData.to_array() : []
-    }); */
-    // console.log( f.get(`observation/metadata/taxonomy`).dtype)
-    let indptrIdx = 0;
-    let numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-    const sparseMatrix = data.map((d, idx) => {
-        let res = [indptrIdx, indices[idx], d];
-        numRows--;
-        if (numRows === 0) {
-            indptrIdx++
-            numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-        }
-        return res;
-    })
-    const sampleIdData = f.get(`sample/metadata/id`);
-    const sampleIds = sampleIdData ? sampleIdData.to_array(): []
-    const result = sparseMatrix.reduce((acc, curr) => {
-        if(acc?.[sampleIds[curr[1]]]){
-            acc[sampleIds[curr[1]]].push(curr[0])
-        } else {
-            acc[sampleIds[curr[1]]] = [curr[0]]
-        }
-        return acc;
-    }, {})
-    f.close()
-    return result;
-
-}
+})
 
 export const getTaxonomyForAllSamples = async  (hdf5file, summary) => {
 
@@ -171,104 +84,56 @@ export const getTaxonomyForAllSamples = async  (hdf5file, summary) => {
         throw new Error(`Cardinality limit exceeded: ${CARDINALITY_LIMIT}`);
     }
 
-    if(!h5wasm){
-        await init()
-    }
-    await h5wasm?.ready;
+    return withHDF5file(hdf5file, "r", (f) => {
+        const metadata = f.get("observation/metadata");
+        const existing = metadata.keys();
+        const headers = TAXONOMY_COLUMNS.filter(h => existing.includes(h));
+        const columns = headers.map(h => metadata.get(h).to_array());
+        const result = f.get(`sample/metadata/id`).to_array().map(id => ({id, taxonomy: []}));
 
-    let f = new h5wasm.File(hdf5file, "r");
-    const data = f.get("observation/matrix/data").to_array();
-    const indices = f.get("observation/matrix/indices").to_array();
-    const indptr = f.get("observation/matrix/indptr").to_array();
-
-    let observationMetaData = {};
-    // Why do we put the id in the taxonomy? It is the only unique handle for an ASV, the scientificName could very well be non-unique across taxa/ASVs
-    f.get("observation/metadata").keys().filter(key => ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'id'].includes(key)).forEach(key => {
-        observationMetaData[key] = f.get(`observation/metadata/${key}`).to_array()
-    });
-    const sampleIds = f.get(`sample/metadata/id`).to_array()
-    f.close()
-
-    const result = sampleIds.map(id => ({id, taxonomy: []}))
-    // console.log( f.get(`observation/metadata/taxonomy`).dtype)
-    let indptrIdx = 0;
-    let numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-    const sparseMatrix = data.map((d, idx) => {
-        let res = [indptrIdx, indices[idx], d];
-        numRows--;
-        if (numRows === 0) {
-            indptrIdx++
-            numRows = indptr[indptrIdx + 1] - indptr[indptrIdx];
-        }
-        return res;
-    })
-    // const idx = Number(sampleIndex);
-    
-    // const filteredSparseMatrix = sparseMatrix.filter(row => row[1] === idx);
-    const headers = ['kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'id'].filter(h => Object.keys(observationMetaData).includes(h));
-
-    sparseMatrix.forEach(row => {
-        const sampleIndex = row[1]
-      //  const parentMap = new Map();
-        let obj = {};
-        let _id = ""
-        for(let i = 0; i < headers.length; i++){
-            obj[headers[i]] = observationMetaData[headers[i]][row[0]]
-            if(i === headers.length -1){
-                obj.name = observationMetaData[headers[i]][row[0]]
-                obj.parent = _id
+        forEachValue(getSparseMatrix(f), (row, column, readCount) => {
+            const obj = {};
+            headers.forEach((header, i) => { obj[header] = columns[i][row] });
+            if(headers.length > 0){
+                obj.name = columns.at(-1)[row]
+                obj.parent = ""
                 obj.rank = "ASV"
                 obj.value = 1;
             }
-            
-            
-        }
-        obj.readCount = row[2];
-        result[sampleIndex].taxonomy.push(obj)
-        //return [...obj, ...Array.from(parentMap).map(t => ({id: t[0] || "", parent: t[1].parentId, name: t[1].name, rank: t[1].rank}))]// obj;
+            obj.readCount = readCount;
+            result[column].taxonomy.push(obj)
+        })
+        return result;
     })
-
-   
-    return result; // [...result, ...Array.from(parentMap).map(t => ({id: t[0] || "", parent: t[1].parentId, name: t[1].name, rank: t[1].rank}))];
 }
 
+// Dates and coordinates are optional, so a dataset without them just has no scope
 export const getGeographicScope =  (f) => {
-
-    try {
-        
-       // samples with a blank or invalid coordinate are left out rather than counted as 0
-       const latitudes = f.get(`sample/metadata/decimalLatitude`).to_array().filter(isValidDecimalLatitude);
-       const longitudes = f.get(`sample/metadata/decimalLongitude`).to_array().filter(isValidDecimalLongitude);
-       if(latitudes.length === 0 || longitudes.length === 0){
-        throw "No valid coordinates to calculate the geographic scope from"
-       }
-       return {
+    // samples with a blank or invalid coordinate are left out rather than counted as 0
+    const latitudes = f.get(`sample/metadata/decimalLatitude`)?.to_array().filter(isValidDecimalLatitude) ?? [];
+    const longitudes = f.get(`sample/metadata/decimalLongitude`)?.to_array().filter(isValidDecimalLongitude) ?? [];
+    if(latitudes.length === 0 || longitudes.length === 0){
+        console.log("No valid coordinates to calculate the geographic scope from")
+        return
+    }
+    return {
         northBoundingCoordinate: Math.max(...latitudes),
         southBoundingCoordinate: Math.min(...latitudes),
         westBoundingCoordinate: Math.min(...longitudes),
         eastBoundingCoordinate: Math.max(...longitudes)
-       }
-    } catch (error) {
-        console.log(error)
-        throw error
     }
-   
 }
 
 export const getTemporalScope =   (f) => {
-
-    try {
-       
-        const dates = f.get(`sample/metadata/eventDate`).to_array();
-       return {
+    const dates = f.get(`sample/metadata/eventDate`)?.to_array();
+    if(!dates){
+        console.log("No eventDate to calculate the temporal scope from")
+        return
+    }
+    return {
         from: dates.reduce((min, c) => c < min ? c : min),
         to: dates.reduce((max, c) => c > max ? c : max)
-       }
-    } catch (error) {
-        console.log(error)
-        throw error
     }
-   
 }
 
 export const getTaxonomicScope =   (f) => {
@@ -317,68 +182,23 @@ export const getOtuCountPrSample =   (f) => {
    
 }
 
-export const getSampleIndicesForOtu = async (hdf5file, OTUidx) => {
-    try {
-        if(!h5wasm){
-            await init()
-        }
-        await h5wasm?.ready;
-        let f = new h5wasm.File(hdf5file, "r");
-        const indices = f.get("observation/matrix/indices").to_array();
-        const indptr = f.get("observation/matrix/indptr").to_array();
-        f.close()
-       // console.log(indptr.length)
-       // console.log(`From ${Number(OTUidx)} to ${Number(OTUidx) +1}`)
-        return indices.slice(indptr[Number(OTUidx)], indptr[Number(OTUidx) +1])
-        
-       
-    } catch (error) {
-        console.log(error)
-        throw error
+export const getSampleIndicesForOtu = async (hdf5file, OTUidx) => withHDF5file(hdf5file, "r", (f) => {
+    const idx = Number(OTUidx);
+    const indptr = f.get("observation/matrix/indptr");
+    if(!Number.isInteger(idx) || idx < 0 || idx + 1 >= indptr.shape[0]){
+        return []
     }
+    const [start, end] = indptr.slice([[idx, idx + 2]]);
+    return start === end ? [] : Array.from(f.get("observation/matrix/indices").slice([[start, end]]))
+})
 
-}
+export const getSampleMetadataColumn = async (hdf5file, column) => withHDF5file(hdf5file, "r", (f) =>
+    f.get(`sample/metadata/${toHDF5name(column)}`).to_array())
 
-export const getSampleMetadataColumn = async (hdf5file, column) => {
-    try {
-        if(!h5wasm){
-            await init()
-        }
-        await h5wasm?.ready;
-        let f = new h5wasm.File(hdf5file, "r");
-        const data = f.get(`sample/metadata/${column}`).to_array();
-        f.close()
-       
-        return data
-        
-       
-    } catch (error) {
-        console.log(error)
-        throw error
-    }
-
-}
-
-export const getSampleMetadataTypes = async (hdf5file, column) => {
-    try {
-        if(!h5wasm){
-            await init()
-        }
-        await h5wasm?.ready;
-        let f = new h5wasm.File(hdf5file, "r");
-        const keys = f.get(`sample/metadata`).keys();
-        const result = keys.map(key => ({key, type: f.get(`sample/metadata/${key}`).dtype}))
-        f.close()
-       
-        return result
-        
-       
-    } catch (error) {
-        console.log(error)
-        throw error
-    }
-
-}
+export const getSampleMetadataTypes = async (hdf5file) => withHDF5file(hdf5file, "r", (f) => {
+    const metadata = f.get(`sample/metadata`);
+    return metadata.keys().map(name => ({key: fromHDF5name(name), type: metadata.get(name).dtype}))
+})
 
 export const getSampleCountPrOtu =   (f) => {
 
@@ -402,7 +222,7 @@ export const getSampleCountPrOtu =   (f) => {
         console.log(mostFrequent) */
         const lastNonSingletonIndex = mapped.findLastIndex(e => e.val > 1);
         const singletonsTotal = mapped.length - 1 - lastNonSingletonIndex;
-        const leastFrequent = mapped.slice(Math.max(lastNonSingletonIndex - 10, 0), lastNonSingletonIndex)
+        const leastFrequent = mapped.slice(Math.max(lastNonSingletonIndex - 9, 0), lastNonSingletonIndex + 1)
        /*  console.log('leastFrequent')
         console.log(leastFrequent) */
        // const singletons = mapped.slice(Math.max(mapped.findLastIndex(e => e.val === 1) - 5, 0))
@@ -434,30 +254,16 @@ export const getReadSumPrSample = (f) => {
    
 }
 
-export const getReadCountPrSample =  (f) => {
-
-    try {
-       /*  if(!h5wasm){
-            await init()
-        }
-        await h5wasm?.ready;
-        let f = new h5wasm.File(hdf5file, "r") */;
-      
-        const data = f.get(`sample/metadata/readCount`).to_array();
-        //f.close()
-       return data
-    } catch (error) {
-        console.log(error)
-        throw error
-    }
-   
-}
-
 export const getDNAsequenceLength = (f) => {
 
     try {
       
-        const data = f.get(`observation/metadata/DNA_sequence`).to_array().map(s => s.length);
+        const sequences = f.get(`observation/metadata/DNA_sequence`);
+        if(!sequences){
+            // optional: a dataset can be an OTU table of named taxa
+            return
+        }
+        const data = sequences.to_array().map(s => s.length);
 
         let mean_;
         let stdev_;
@@ -498,16 +304,7 @@ export const getSampleIds = (f) => {
 export const getMetrics = async (hdf5file, processFn = (progress, total, message, summary) => {}, skipSimiliarityPlots = false) => {
     try {
         console.log(`Getting metrics for ${hdf5file}`)
-        if(!h5wasm){
-            console.log(`Init h5wasm`)
-            await init()
-        }
-        console.log(`Waiting for h5wasm to be ready`)
-        await h5wasm?.ready;
-         console.log(`h5wasm ready`)
-        console.log(`Opening file ${hdf5file}`)
-        let f = new h5wasm.File(hdf5file, "r");
-        console.log(`File opened`)
+        return await withHDF5file(hdf5file, "r", (f) => {
         let sampleIds;
         let sparseMatrix;
         let jaccard;
@@ -575,11 +372,6 @@ export const getMetrics = async (hdf5file, processFn = (progress, total, message
         const otuCountPrSample = getOtuCountPrSample(f);
          console.log("getReadSumPrSample")
         const readSumPrSample = getReadSumPrSample(f);
-        // DNA_sequence is optional - a dataset can be an OTU table of named taxa with no
-        // sequences at all. getDNAsequenceLength rethrows when the column is absent, and
-        // unguarded that abandoned the whole metrics object, so such a dataset got no
-        // metrics.json while the job still reported success. Guarded the same way as the three
-        // scope metrics above: the key is simply omitted.
         try {
             console.log("getDNAsequenceLength")
             sequenceLength = getDNAsequenceLength(f);
@@ -618,8 +410,8 @@ export const getMetrics = async (hdf5file, processFn = (progress, total, message
         }
         
 
-       f.close()
        return metrics
+        })
     } catch (error) {
         console.log(error)
         throw error

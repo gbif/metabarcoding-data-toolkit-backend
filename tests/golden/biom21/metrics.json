@@ -75,6 +75,12 @@
         "val": 2,
         "DNA_sequence": "ACACCGCCCGTCACTCTCCTCGAGTTATACGGCAAGCGTAAATTCGAGAGGTTCCGAAGGTAACACAGGGTAATCAGGGTAC",
         "id": "5d48a3b11e343a0ecf593772fdc7dc68"
+      },
+      {
+        "key": "5",
+        "val": 2,
+        "DNA_sequence": "ACACCGCCCGTCACCCTCCTCGAGCAATACGGCAAGTGTAAATTCGAGAGGTCCCGAAGGTAACACAGGGTAATCAGGGTGC",
+        "id": "9d2cc13838d67119b2aa74d4d6e20822"
       }
     ],
     "singletonsTotal": 1

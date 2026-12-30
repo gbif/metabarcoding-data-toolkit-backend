@@ -147,19 +147,6 @@
     ],
     "leastFrequent": [
       {
-        "key": "15",
-        "val": 5,
-        "DNA_sequence": "GTACCTTCAAGCTCTGCTTGGTGTTGGGTGTTTGTCTCGCCTTTGCGTGTAGACTCGCCTCAAAACAATTGGCAGCCGGCGTATTGATTTCGGAGCGCAGTACATCTCGCGCTTTGCACTCATAACGACGACGTCCAAAAGTACATTTTTACAC",
-        "class": "unidentified",
-        "family": "unidentified",
-        "genus": "unidentified",
-        "id": "46a23274b546988769f2e28dc88bc15abdf5c619",
-        "kingdom": "Fungi",
-        "order": "unidentified",
-        "phylum": "Ascomycota",
-        "scientificName": "Ascomycota_sp"
-      },
-      {
         "key": "10",
         "val": 4,
         "DNA_sequence": "AACACCTCAAAGCTTTTGGATTTTTTAATCGAAAAGCTTTGGACTTGAGCAATCCCAACACCAATCTTTTTGAGATCGGTGGCGGGTTGCTTGAAATGCAGGTGCAGCTGGACATTCTCCTGAGCTAAAAGCATATTCATTTAGTCCCGTCAAACGGATTATTACTTTTGCTGCAGCTAACATAAAGGGAGTTTGACCGTATTGGCTGACTGATGCAGGATTTCACAAGGGTCGGCAACGATTCTTGTTAA",
@@ -275,6 +262,19 @@
         "order": "Pezizales",
         "phylum": "Ascomycota",
         "scientificName": "Pseudaleuria_sp"
+      },
+      {
+        "key": "18",
+        "val": 2,
+        "DNA_sequence": "AATTTCTCAAGCTAGGATGGCTTTTTGTCTGTCCTTAGCCTTGGTTGTTGGGCTTTGCCGTGTCCTTCATTGGGACGGCTGGCCTTAAAAGCATTAGCTGATCCTCGTGTGGCACTGGTTCTACTCAGCGTGATAACAGTCTGATCGCTGAGGACATCTTTTGGGATGGCCAGTCCTCATTTGGGTTGCTTCTAAACTTGGTTTCGCGGATTGTTCAATCTGCGTTCCACTTTTCAG",
+        "class": "Agaricomycetes",
+        "family": "Clavulinaceae",
+        "genus": "Clavulina",
+        "id": "02d9167bbc964d159357f2dedbd095495a264b25",
+        "kingdom": "Fungi",
+        "order": "Cantharellales",
+        "phylum": "Basidiomycota",
+        "scientificName": "Clavulina_sp"
       }
     ],
     "singletonsTotal": 7
