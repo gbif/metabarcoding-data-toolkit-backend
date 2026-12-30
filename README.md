@@ -1,5 +1,30 @@
 # Metabarcoding Data Toolkit Backend
 
+This is the engine of the [GBIF](https://www.gbif.org/) Metabarcoding Data Toolkit (MDT). It turns OTU/ASV tables from DNA metabarcoding (eDNA) studies into standardised biodiversity data and publishes them to GBIF.org.
+
+**Everything it does is driven through an HTTP API.** The [MDT user interface](https://github.com/gbif/metabarcoding-data-toolkit-ui) is one client of that API, with no special access: every step a user can take there, another client can take too. That could be:
+
+* a script that publishes many datasets, or updates them when the data change
+* the last step of a bioinformatics pipeline
+* an AI tool that helps researchers prepare and publish their data
+* a data portal or lab system that publishes to GBIF on behalf of its users
+* an R or Python notebook, or simply `curl`
+* a different user interface
+
+A client takes a dataset from raw files to publication in a few calls:
+
+1. [Log in](#authentication), or use an API token made for scripts and tools
+2. [Upload and validate](#uploading-and-validating-data-files) the data: Excel, text (TSV/CSV) and fasta files, BIOM 2.1 or [FAIRe](https://fair-edna.github.io/) templates
+3. [Map field names](#mapping-field-names-tsv-headers-to-darwin-core-terms) to Darwin Core terms, if they are not standard already
+4. [Process](#processing-data) the data into [BIOM](https://biom-format.org/) files, with metrics and, if wanted, taxonomy assigned to the sequences
+5. [Add metadata](#creating-dataset-metadata-eml) that describes the dataset
+6. [Generate a Darwin Core Archive](#generating-the-dwc-archive), and optionally a [Darwin Core Data Package](#generating-a-dwc-datapackage-optional)
+7. [Publish to GBIF.org](#publishing-the-dataset-to-gbiforg), where the dataset gets a DOI
+
+Long-running steps run in the background, and the client asks for their status. The results can be read through the API as well: files to download, and samples, taxonomy, diversity and ordinations as JSON.
+
+To see what the MDT does before writing any code, try the [test installation](https://mdt.gbif-test.org/) or read the [user guide](https://doi.org/10.35035/doc-wkpc-m352).
+
 ## Requirements
 Node v18 or higher
 
