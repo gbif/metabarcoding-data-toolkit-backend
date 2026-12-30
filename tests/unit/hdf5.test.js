@@ -13,7 +13,7 @@ import path from 'node:path';
 import { readHDF5, writeHDF5 } from '../../converters/hdf5.js';
 import { withHDF5file } from '../../util/hdf5.js';
 import {
-    getMetrics, getSampleCountPrOtu, getSampleDiversity, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleMetadataTypes,
+    getMetrics, getRarefactionCurves, getSampleCountPrOtu, getSampleDiversity, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleMetadataTypes,
     getSamples, getSamplesForGeoJson, getSampleTaxonomy
 } from '../../metrics/index.js';
 
@@ -163,4 +163,28 @@ test('diversity of samples', async () => {
     const expected = [Math.log(4), 0, -(0.25 * Math.log(0.25) + 0.75 * Math.log(0.75))];
     expected.forEach((value, i) => assert.ok(Math.abs(shannon[i] - value) < 1e-9, `sample ${i}: ${shannon[i]}`));
     assert.equal(shannon[3], null);
+});
+
+test('rarefaction curves', async () => {
+    const data = [[0, 0, 5], [1, 0, 1], [0, 1, 3], [2, 1, 4]];
+    await write({ data });
+    const { wholeNumbers, sampleCount, curves } = await getRarefactionCurves(file);
+    assert.equal(wholeNumbers, true);
+    assert.equal(sampleCount, 2);
+    // from the fewest to the most reads, without the sample that has none
+    assert.deepEqual(curves.map(c => [c.sampleIndex, c.reads.at(-1), c.otus.at(-1)]), [[0, 6, 2], [1, 7, 2]]);
+    assert.deepEqual((await getRarefactionCurves(file, 1)).curves, [curves[1]]);
+    assert.deepEqual((await getRarefactionCurves(file, 2)).curves, []);
+
+    await write({ data: [[0, 0, 0.5], [1, 0, 0.25]] });
+    assert.deepEqual(await getRarefactionCurves(file), { wholeNumbers: false, sampleCount: 0, curves: [] });
+});
+
+test('there are at most 200 rarefaction curves', async () => {
+    const samples = Array.from({ length: 250 }, () => ({}));
+    await write({ samples, data: samples.map((_, i) => [0, i, i + 1]) });
+    const { sampleCount, curves } = await getRarefactionCurves(file);
+    assert.equal(sampleCount, 250);
+    assert.equal(new Set(curves.map(c => c.sampleIndex)).size, 200);
+    assert.deepEqual([curves[0].sampleIndex, curves.at(-1).sampleIndex], [0, 249]);
 });

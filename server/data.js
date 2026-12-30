@@ -1,4 +1,4 @@
-import {getSamplesForGeoJson, getSamples, getSampleMetadataTypes, getSampleTaxonomy, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleDiversity, getTaxonomyForAllSamples, getMetrics} from "../metrics/index.js"
+import {getSamplesForGeoJson, getSamples, getSampleMetadataTypes, getSampleTaxonomy, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleDiversity, getRarefactionCurves, getTaxonomyForAllSamples, getMetrics} from "../metrics/index.js"
 import { fileAtPathExists, getCurrentDatasetVersion, readMetrics, writeMetricsToFile, getProcessingReport} from '../util/filesAndDirectories.js'
 import { filterAndValidateCoordinates } from "../validation/coordinates.js"
 import config from '../config.js'
@@ -235,6 +235,23 @@ export default  (app) => {
         try {
             const version = req.query.version || await getCurrentDatasetVersion(req.params.id)
             res.send(await getSampleDiversity(`${config.dataStorage}${req.params.id}/${version}/data.biom.h5`))
+        } catch (error) {
+            console.log(error)
+            res.sendStatus(500)
+        }
+    })
+
+    // All samples (or some of them, if there are many), or only the one with the index in ?sample=
+    app.get("/dataset/:id/data/rarefaction", async (req, res) => {
+        const { sample } = req.query;
+        if (sample !== undefined && !/^\d+$/.test(sample)) {
+            res.sendStatus(400);
+            return;
+        }
+        try {
+            const version = req.query.version || await getCurrentDatasetVersion(req.params.id)
+            const sampleIndex = sample === undefined ? undefined : Number(sample)
+            res.send(await getRarefactionCurves(`${config.dataStorage}${req.params.id}/${version}/data.biom.h5`, sampleIndex))
         } catch (error) {
             console.log(error)
             res.sendStatus(500)

@@ -1,6 +1,7 @@
 import _ from 'lodash'
 import { mean, std } from 'mathjs'
 import {getSimilarityPlots} from './ordination.js'
+import {getRarefactionCurve} from './rarefaction.js'
 import {forEachValue, fromHDF5name, getSparseMatrix, toHDF5name, withHDF5file} from '../util/hdf5.js'
 import {isValidDecimalLatitude, isValidDecimalLongitude} from '../validation/coordinates.js'
 
@@ -325,6 +326,44 @@ export const getSampleDiversity = async (hdf5file) => withHDF5file(hdf5file, "r"
     // make it just below 0 when there is only one OTU
     const shannon = readCount.map((total, i) => total > 0 ? Math.max(0, Math.log(total) - sums[i] / total) : null);
     return { readCount, otuCount, shannon };
+})
+
+export const MAX_RAREFACTION_CURVES = 200;
+
+/**
+ * Rarefaction curves of one sample, or without a sampleIndex of up to MAX_RAREFACTION_CURVES samples:
+ * evenly spread from the one with the fewest to the one with the most reads. Samples without reads are
+ * left out. There are no curves if any of the counts is not a whole number, as in relative abundances.
+ */
+export const getRarefactionCurves = async (hdf5file, sampleIndex) => withHDF5file(hdf5file, "r", (f) => {
+    const { data, indices } = getSparseMatrix(f);
+    const [sampleCount] = f.get("sample/ids").shape;
+    const totals = new Float64Array(sampleCount);
+    for (let i = 0; i < data.length; i++) {
+        if (!Number.isInteger(data[i])) {
+            return { wholeNumbers: false, sampleCount: 0, curves: [] };
+        }
+        totals[indices[i]] += data[i];
+    }
+    const withReads = Array.from(totals.keys()).filter(i => totals[i] > 0).sort((a, b) => totals[a] - totals[b]);
+    let selected = withReads;
+    if (sampleIndex !== undefined) {
+        selected = withReads.filter(i => i === sampleIndex);
+    } else if (withReads.length > MAX_RAREFACTION_CURVES) {
+        const step = (withReads.length - 1) / (MAX_RAREFACTION_CURVES - 1);
+        selected = Array.from({ length: MAX_RAREFACTION_CURVES }, (_, i) => withReads[Math.round(i * step)]);
+    }
+    const counts = new Map(selected.map(i => [i, []]));
+    for (let i = 0; i < data.length; i++) {
+        if (data[i] > 0) {
+            counts.get(indices[i])?.push(data[i]);
+        }
+    }
+    return {
+        wholeNumbers: true,
+        sampleCount: withReads.length,
+        curves: selected.map(i => ({ sampleIndex: i, ...getRarefactionCurve(counts.get(i)) }))
+    };
 })
 
 export const getMetrics = async (hdf5file, processFn = (progress, total, message, summary) => {}, skipSimiliarityPlots = false) => {
