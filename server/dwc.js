@@ -303,18 +303,18 @@ export const addNetwork = async (req, res) => {
           
         let report = await getProcessingReport(req.params.id, version);
         const gbifProdDatasetKey = report?.publishing?.gbifProdDatasetKey;
-        const publishingOrgKey =  report.publishing.publishingOrgKey
+        const publishingOrgKey =  report?.publishing?.publishingOrgKey
         if(!gbifProdDatasetKey){
-            throw "The dataset must be published before adding a Network"
+            return res.status(400).json({message: "The dataset must be published before adding a network."})
         }
 
         const orgs = await auth.getOrganisations()  //.getOrganisationsForUser(req?.user?.userName)
                const organization = orgs.organizations?.[publishingOrgKey];
                const userCanPublishWithOrg = organization?.users?.includes(req?.user?.userName)
                if(!organization){
-                throw `Organization with key: ${publishingOrgKey} was not found in the config file`
+                return res.status(403).json({message: `The organization ${publishingOrgKey} is not set up for publishing in this MDT installation. Ask its administrator.`})
                } else if(!userCanPublishWithOrg && !req?.user?.isAdmin) {
-                throw `User ${req?.user?.userName} is not allowed to publish with Organization with key: ${publishingOrgKey}`
+                return res.status(403).json({message: `${req?.user?.userName} may not publish under the organization ${publishingOrgKey} in this MDT installation. Ask its administrator to associate the account with it.`})
                }
 
                const authheader = `Basic ${base64.encode(publishingOrgKey + ":" + organization?.token)}`
@@ -336,6 +336,7 @@ export const addNetwork = async (req, res) => {
     } catch (error) {
         console.log(error)
     }
+        res.sendStatus(500)
 }
 
 const getDwcProcess = async (req, res) => {
