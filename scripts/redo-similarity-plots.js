@@ -6,6 +6,7 @@
  *   node scripts/redo-similarity-plots.js <data directory> [options]
  *
  *   --write            save the new plots (the first time, the old file is kept as metrics.json.bak)
+ *   --dataset <id>     only this dataset, all versions of it (default: all datasets)
  *   --max-samples <n>  leave out versions with more samples than this (default 5000). The memory
  *                      needed is about 16 bytes x samples x samples: 0.4 GB for 5000, 1.6 GB for 10000.
  *   --add-missing      also make plots for versions that have none, because they were skipped
@@ -32,6 +33,7 @@ try {
         allowPositionals: true,
         options: {
             write: { type: 'boolean', default: false },
+            dataset: { type: 'string' },
             'max-samples': { type: 'string', default: '5000' },
             'add-missing': { type: 'boolean', default: false },
         },
@@ -41,7 +43,7 @@ try {
 }
 const { values: options, positionals } = args;
 if (positionals.length !== 1) {
-    fail('Usage: node scripts/redo-similarity-plots.js <data directory> [--write] [--max-samples <n>] [--add-missing]');
+    fail('Usage: node scripts/redo-similarity-plots.js <data directory> [--write] [--dataset <id>] [--max-samples <n>] [--add-missing]');
 }
 const dataDirectory = path.resolve(positionals[0]);
 const maxSamples = Number(options['max-samples']);
@@ -52,9 +54,15 @@ if (!fs.existsSync(dataDirectory) || !fs.statSync(dataDirectory).isDirectory()) 
     fail(`Not a directory: ${dataDirectory}`);
 }
 
+const isDirectory = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+const datasets = options.dataset === undefined ? fs.readdirSync(dataDirectory).sort() : [options.dataset];
+if (options.dataset !== undefined && !(UUID.test(options.dataset) && isDirectory(path.join(dataDirectory, options.dataset)))) {
+    fail(`No dataset ${options.dataset} in ${dataDirectory}`);
+}
+
 await h5wasm.ready;
 
-const isDirectory = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
 const modified = (p) => fs.statSync(p).mtimeMs;
 const sampleIdsOf = (plot) => plot.map(point => point.Sample);
 
@@ -136,7 +144,7 @@ console.log(`${options.write ? 'Updating' : 'DRY RUN, nothing is written:'} ${da
 const started = Date.now();
 const counts = {};
 const failures = [];
-for (const id of fs.readdirSync(dataDirectory).filter(name => UUID.test(name) && isDirectory(path.join(dataDirectory, name))).sort()) {
+for (const id of datasets.filter(name => UUID.test(name) && isDirectory(path.join(dataDirectory, name)))) {
     const versions = fs.readdirSync(path.join(dataDirectory, id)).filter(name => /^\d+$/.test(name)).sort((a, b) => a - b);
     for (const version of versions) {
         const directory = path.join(dataDirectory, id, version);
