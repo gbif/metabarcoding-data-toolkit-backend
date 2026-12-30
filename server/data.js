@@ -1,4 +1,4 @@
-import {getSamplesForGeoJson, getSamples, getSampleMetadataTypes, getSampleTaxonomy, getSampleIndicesForOtu, getSampleMetadataColumn, getTaxonomyForAllSamples, getMetrics} from "../metrics/index.js"
+import {getSamplesForGeoJson, getSamples, getSampleMetadataTypes, getSampleTaxonomy, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleDiversity, getTaxonomyForAllSamples, getMetrics} from "../metrics/index.js"
 import { fileAtPathExists, getCurrentDatasetVersion, readMetrics, writeMetricsToFile, getProcessingReport} from '../util/filesAndDirectories.js'
 import { filterAndValidateCoordinates } from "../validation/coordinates.js"
 import config from '../config.js'
@@ -231,7 +231,15 @@ export default  (app) => {
         
     })
 
-    
+    app.get("/dataset/:id/data/diversity", async (req, res) => {
+        try {
+            const version = req.query.version || await getCurrentDatasetVersion(req.params.id)
+            res.send(await getSampleDiversity(`${config.dataStorage}${req.params.id}/${version}/data.biom.h5`))
+        } catch (error) {
+            console.log(error)
+            res.sendStatus(500)
+        }
+    })
 
 /*     app.get("/dataset/:id/data/read-counts", async (req, res) => {
 

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { readHDF5, writeHDF5 } from '../../converters/hdf5.js';
 import { withHDF5file } from '../../util/hdf5.js';
 import {
-    getMetrics, getSampleCountPrOtu, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleMetadataTypes,
+    getMetrics, getSampleCountPrOtu, getSampleDiversity, getSampleIndicesForOtu, getSampleMetadataColumn, getSampleMetadataTypes,
     getSamples, getSamplesForGeoJson, getSampleTaxonomy
 } from '../../metrics/index.js';
 
@@ -151,4 +151,16 @@ test('the file is closed when a column is not there', async () => {
     await assert.rejects(getSamplesForGeoJson(file));
     // a file that is still open cannot be written
     assert.deepEqual(await write(), []);
+});
+
+test('diversity of samples', async () => {
+    // four OTUs with as many reads, one OTU, two OTUs with 1 and 3 reads, and no reads
+    const data = [[0, 0, 5], [1, 0, 5], [2, 0, 5], [3, 0, 5], [0, 1, 9], [1, 2, 1], [2, 2, 3]];
+    await write({ samples: [{}, {}, {}, {}], otus: [{}, {}, {}, {}], data });
+    const { readCount, otuCount, shannon } = await getSampleDiversity(file);
+    assert.deepEqual(readCount, [20, 9, 4, 0]);
+    assert.deepEqual(otuCount, [4, 1, 2, 0]);
+    const expected = [Math.log(4), 0, -(0.25 * Math.log(0.25) + 0.75 * Math.log(0.75))];
+    expected.forEach((value, i) => assert.ok(Math.abs(shannon[i] - value) < 1e-9, `sample ${i}: ${shannon[i]}`));
+    assert.equal(shannon[3], null);
 });

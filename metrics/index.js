@@ -301,6 +301,32 @@ export const getSampleIds = (f) => {
    
 }
 
+/**
+ * The number of reads and of OTUs in each sample, and its Shannon diversity (natural logarithm).
+ * They have the same order as the samples in the file. A sample without reads has no Shannon
+ * diversity, which is null.
+ */
+export const getSampleDiversity = async (hdf5file) => withHDF5file(hdf5file, "r", (f) => {
+    const { data, indices } = getSparseMatrix(f);
+    const [sampleCount] = f.get("sample/ids").shape;
+    const readCount = new Array(sampleCount).fill(0);
+    const otuCount = new Array(sampleCount).fill(0);
+    const sums = new Float64Array(sampleCount);
+    for (let i = 0; i < data.length; i++) {
+        const reads = data[i];
+        if (reads > 0) {
+            const sample = indices[i];
+            readCount[sample] += reads;
+            otuCount[sample]++;
+            sums[sample] += reads * Math.log(reads);
+        }
+    }
+    // The same as -sum(p * ln(p)) with p = reads / total, but needs only one pass. Rounding can
+    // make it just below 0 when there is only one OTU
+    const shannon = readCount.map((total, i) => total > 0 ? Math.max(0, Math.log(total) - sums[i] / total) : null);
+    return { readCount, otuCount, shannon };
+})
+
 export const getMetrics = async (hdf5file, processFn = (progress, total, message, summary) => {}, skipSimiliarityPlots = false) => {
     try {
         console.log(`Getting metrics for ${hdf5file}`)
