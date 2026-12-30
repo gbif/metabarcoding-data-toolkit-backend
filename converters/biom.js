@@ -1,44 +1,20 @@
 import streamReader from '../util/streamReader.js'
 import fs from 'fs';
-import {Biom} from 'biojs-io-biom';
+import {pipeline} from 'node:stream/promises'
+import {Biom} from '../util/biom.js'
 import _ from 'lodash'
 import {getGroupMetaDataAsJsonString} from '../validation/termMapper.js'
 import {getMetaDataRow, getTaxonomyArray, duplicateSampleEventIds, embeddedTaxonColumnIndices, hasEmbeddedTaxonColumns} from '../util/index.js'
 import {readTsvHeaders} from '../util/filesAndDirectories.js'
 import {readHDF5} from './hdf5.js'
-/* const getMetaDataRow = row => {
-    if(!row?.id){
-       console.log(row)
-    }
-    try {
-        return {id: row.id, metadata: row}
-    } catch (error) {
-       console.log(error)
-    }
-    
-    } */
-const getReadCount = (biom, column) => biom.getDataColumn(column).reduce((partialSum, a) => partialSum + Number(a), 0);
 
 // Calculate total reads in sample and set in metadata
 export const addReadCounts = async (biom, processFn = (progress, total, message, summary) => {}) => {
-    return new Promise((resolve, reject) => {
-        try {
-            
-            const length =  biom.columns.length
-            processFn(0, length)
-            const readCounts = biom.columns.map((c, idx) => {
-                const readCount = getReadCount(biom, c.id)
-                if((idx +1 )% 10 === 0){
-                    processFn(idx +1, length)
-                }
-                return readCount;
-            });
-            biom.addMetadata({dimension: 'columns', attribute: 'readCount', values: readCounts}) 
-            resolve(biom) 
-        } catch (error) {
-            reject(error)
-        }
-    })
+    const length = biom.columns.length
+    processFn(0, length)
+    biom.setColumnMetadata('readCount', biom.getColumnSums())
+    processFn(length, length)
+    return biom
 }
 
 const getColumnIdTerm = (samplesAsColumns, termMapping) => {
@@ -251,59 +227,35 @@ export const toBiom_old = async (otuTableFile, sampleFile, taxaFile, samplesAsCo
   
 }
 
-const writeBigArraysInChunksToStream = (stream, arr, chunkSize, processFn = (progress) => {}) => {
-    const startArray = "[\n", endArray = "\n]";
-    stream.write(startArray)
-    for (let i = 0; i < arr.length; i += chunkSize) {
-        const chunk = arr.slice(i, i + chunkSize);
-        stream.write(chunk.map(s => JSON.stringify(s)).join(','));
-        if(i+chunkSize < arr.length){
-            stream.write(',')
-        } else {
-            stream.write(endArray)
-        }
-        if(i % 1000 === 0){
-            processFn(i);
+/** The JSON of a list, in parts, as the whole of it can be too long for a string */
+function* toJsonParts(list, chunkSize, processFn) {
+    yield "[\n"
+    for (let i = 0; i < list.length; i += chunkSize) {
+        yield (i > 0 ? "," : "") + list.slice(i, i + chunkSize).map(e => JSON.stringify(e)).join(",")
+        if (i % 1000 === 0) {
+            processFn(i)
         }
     }
-    processFn(arr.length)
-    
+    yield "\n]"
+    processFn(list.length)
 }
 
 export const writeBiom = async (biom, path, processFn = (progress, total, message, summary) => {}) => {
-    const startJson = "{\n", endJson = "\n}";
-    return new Promise((resolve, reject)=>{
-        try {
-            const biomStream = fs.createWriteStream(path, {
-                flags: "a",
-              });
-              biomStream.on('close', () => {
-                resolve()
-              })
-              biomStream.write(startJson);
-             // console.log(Object.keys(biom))
-              const keys = Object.keys(biom);
-              keys.filter(k => !['_rows','_columns','_data'].includes(k)).forEach(k => {
-                biomStream.write(`"${k.slice(1)}": ${JSON.stringify(biom[k])},\n`)
-              })
-              biomStream.write(`"shape": ${JSON.stringify(biom.shape)},\n`)
-              biomStream.write(`"columns":`);
-              writeBigArraysInChunksToStream(biomStream, biom._columns, 100, (progress) => processFn(progress, biom._columns.length, 'Writing columns'))
-              biomStream.write(`,"rows":`);
-              writeBigArraysInChunksToStream(biomStream, biom._rows, 100, (progress) => processFn(progress, biom._rows.length, 'Writing rows'));
-              biomStream.write(`,"data":`);
-              writeBigArraysInChunksToStream(biomStream, biom._data, 1000, (progress) => processFn(progress, biom._data.length, 'Writing data'))
-              biomStream.write(endJson);
-              biomStream.close()
-              
-              //biomStream.write(JSON.stringify(biom, null, 2)) 
-             
-        } catch (error) {
-            reject(error)
+    const { rows, columns, data, ...fields } = biom;
+    const parts = function* () {
+        yield "{\n"
+        for (const [name, value] of Object.entries({ ...fields, shape: biom.shape })) {
+            yield `"${name}": ${JSON.stringify(value)},\n`
         }
-        
-    })
-     
+        yield `"columns":`
+        yield* toJsonParts(columns, 100, (progress) => processFn(progress, columns.length, 'Writing columns'))
+        yield `,"rows":`
+        yield* toJsonParts(rows, 100, (progress) => processFn(progress, rows.length, 'Writing rows'))
+        yield `,"data":`
+        yield* toJsonParts(data, 1000, (progress) => processFn(progress, data.length, 'Writing data'))
+        yield "\n}"
+    }
+    await pipeline(parts, fs.createWriteStream(path))
 }
 
 export default {

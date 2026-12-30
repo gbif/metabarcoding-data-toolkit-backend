@@ -16,9 +16,8 @@ export const stripTimestamps = (text) => `${text}`.replace(ISO_TIMESTAMP, '<TIME
 /**
  * Sorts the body of a delimited file, keeping the header rows in place.
  *
- * occurrence.txt is emitted sample-major today. The planned single-pass rewrite of
- * Biom.getDataColumn changes it to taxon-major, which is legitimate - Darwin Core imposes no
- * row order - so comparing sorted lines is what lets that refactor and these goldens coexist.
+ * occurrence.txt is emitted sample-major, but Darwin Core imposes no row order, so a change of the
+ * order should not fail the goldens.
  * Content is still compared exactly; only the order is forgiven.
  */
 export const sortedLines = (text, { headerLines = 0 } = {}) => {

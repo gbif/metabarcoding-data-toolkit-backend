@@ -254,9 +254,7 @@ export const biomToDwc = async (biomData, termMapping = { taxa: {}, samples: {},
   
         }) */
            for await (const [cidx, c] of biomData.columns.entries()) {
-            const rowData = biomData.getDataColumn(c.id);
-        
-            for await (const [i, r] of rowData.entries()) {
+            for (const [i, r] of biomData.getColumnEntries(cidx)) {
                 if (Number(r) > 0) {
                     // row = taxon, column = sample 
                     const row = biomData.rows[i];

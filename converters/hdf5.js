@@ -1,4 +1,4 @@
-import { Biom } from 'biojs-io-biom';
+import { Biom } from '../util/biom.js'
 import {getTaxonomyArray} from '../util/index.js'
 import {forEachValue, getSparseMatrix, toHDF5name, withHDF5file} from '../util/hdf5.js'
 const generatedByString = "GBIF Metabarcoding Data Toolkit";

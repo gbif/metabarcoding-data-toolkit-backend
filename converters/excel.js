@@ -1,7 +1,7 @@
 import xlsx from "xlsx";
 import fs from "fs";
 import fileNames from "../validation/filenames.js";
-import { Biom } from "biojs-io-biom";
+import { Biom } from "../util/biom.js";
 import config from "../config.js";
 import util, { getTaxonomyArray, getMetaDataRow, embeddedTaxonColumnIndices, sampleIdHeaderByOtuOverlap } from "../util/index.js";
 import { writeMapping, readMapping } from "../util/filesAndDirectories.js";

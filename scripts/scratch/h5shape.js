@@ -1,4 +1,4 @@
-import { Biom } from 'biojs-io-biom';
+import { Biom } from '../../util/biom.js';
 import fs from 'fs'
 import _ from 'lodash'
 import { mean, std } from 'mathjs'

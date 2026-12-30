@@ -104,7 +104,9 @@ test(`data invariants: ${FIXTURE}`, async (t) => {
 
     await t.test('individual cells', () => {
         for (const [taxon, sample, expected] of EXPECTED.cells) {
-            assert.equal(biom.getDataAt(taxon, sample), expected,
+            const column = biom.columns.findIndex(c => c.id === sample);
+            const entry = biom.getColumnEntries(column).find(([row]) => biom.rows[row].id === taxon);
+            assert.equal(entry?.[1] ?? 0, expected,
                 `value at ${taxon} x ${sample}`);
         }
     });

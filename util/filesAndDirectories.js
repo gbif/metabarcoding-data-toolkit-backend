@@ -1,6 +1,6 @@
 import fs from 'fs'
 import config from '../config.js'
-import {Biom} from 'biojs-io-biom';
+import {Biom} from './biom.js'
 import child_process from 'child_process';
 import {spawn} from 'child_process';
 import {getDataset} from "./dataset.js"

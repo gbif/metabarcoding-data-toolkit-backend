@@ -4,6 +4,9 @@ import {processWorkBookFromFile} from '../../converters/excel.js'
 import {writeHDF5} from '../../converters/hdf5.js';
 import * as url from 'url';
 
+const getDataAt = (biom, row, column) =>
+    biom.getColumnEntries(biom.columns.findIndex(c => c.id === column)).find(([i]) => biom.rows[i].id === row)?.[1] ?? 0;
+
 const __dirname = url.fileURLToPath(new URL('.', import.meta.url));
 
 const termMappingBiowide = {
@@ -44,19 +47,19 @@ const testGlobalSoilToBiom = async () => {
        console.timeEnd('addReadCounts');
 
         console.log(`004ac16df5b07dd3ed641fb8637606fbc62c1275 rows[765].id ${biom.rows[765].id}`)
-         console.log(biom.getDataAt("004ac16df5b07dd3ed641fb8637606fbc62c1275", "10MR")) // 6
+         console.log(getDataAt(biom, "004ac16df5b07dd3ed641fb8637606fbc62c1275", "10MR")) // 6
 
          console.log(`00b7da9fade1549bde8c9a0849a08052abcb8226 rows[1943].id ${biom.rows[1943].id}`)
-        console.log(biom.getDataAt("00b7da9fade1549bde8c9a0849a08052abcb8226", "10MR")) // 2
+        console.log(getDataAt(biom, "00b7da9fade1549bde8c9a0849a08052abcb8226", "10MR")) // 2
 
         console.log(`0163904018bf1aa36c7443ece309da8f740b313d rows[3833].id ${biom.rows[3833].id}`)
-        console.log(biom.getDataAt("0163904018bf1aa36c7443ece309da8f740b313d", "10MR")) // 7
+        console.log(getDataAt(biom, "0163904018bf1aa36c7443ece309da8f740b313d", "10MR")) // 7
 
         console.log(`0270028e0a265e8d1f337689cf3a453efe455319 rows[6818].id ${biom.rows[6818].id}`)
-        console.log(biom.getDataAt("0270028e0a265e8d1f337689cf3a453efe455319", "10MR")) // 1
+        console.log(getDataAt(biom, "0270028e0a265e8d1f337689cf3a453efe455319", "10MR")) // 1
 
         console.log(`02c893d95f0ad42a440743d3eed340534b353ab9 rows[7785].id ${biom.rows[7785].id}`)
-        console.log(biom.getDataAt("02c893d95f0ad42a440743d3eed340534b353ab9", "10MR")) // 2
+        console.log(getDataAt(biom, "02c893d95f0ad42a440743d3eed340534b353ab9", "10MR")) // 2
         return biom;
     } catch (error) {
         console.log(error)
@@ -74,12 +77,12 @@ const testBiowideToBiom = async (version = "") => {
         await addReadCounts(biom)
         console.timeEnd('addReadCounts');
 
-        /*  console.log(biom.getDataAt("39efbae3f448393c8795c2ee920ab1041e947c37", "NV001"))
-        console.log(biom.getDataAt("39efbae3f448393c8795c2ee920ab1041e947c37", "NV002"))
-        console.log(biom.getDataAt("39efbae3f448393c8795c2ee920ab1041e947c37", "NV003"))
-        console.log(biom.getDataAt("39efbae3f448393c8795c2ee920ab1041e947c37", "NV004")) 
+        /*  console.log(getDataAt(biom, "39efbae3f448393c8795c2ee920ab1041e947c37", "NV001"))
+        console.log(getDataAt(biom, "39efbae3f448393c8795c2ee920ab1041e947c37", "NV002"))
+        console.log(getDataAt(biom, "39efbae3f448393c8795c2ee920ab1041e947c37", "NV003"))
+        console.log(getDataAt(biom, "39efbae3f448393c8795c2ee920ab1041e947c37", "NV004")) 
 
-        console.log(biom.getDataAt("0445a4bfdacacee7d17d933aa2c29ee32847bf62", "NV001"))  */
+        console.log(getDataAt(biom, "0445a4bfdacacee7d17d933aa2c29ee32847bf62", "NV001"))  */
 
         await writeBiom(biom, `../output/archive/biowide.biom.json`)
         await writeHDF5(biom, `../output/archive/biowide.biom.h5`)
@@ -89,18 +92,6 @@ const testBiowideToBiom = async (version = "") => {
         console.log(error)
     }
 }
-
-const simpleTest = () => {
-   const biom = new Biom({
-        rows: [{id: 'r1'},{id: 'r2'},{id: 'r3'},{id: 'r4'},{id: 'r5'}],
-        columns: [{id: 'c1'},{id: 'c2'},{id: 'c3'},{id: 'c4'},{id: 'c5'}],
-        matrix_type: 'sparse',
-        data: [[0,1,11],[1,2,13],[4,4,9]]
-    });
-    console.log(biom.getDataAt('r1','c2'));
-    // 11
-}
-
 
 const globalSoilOtuTableToDwc = async () => {
     
